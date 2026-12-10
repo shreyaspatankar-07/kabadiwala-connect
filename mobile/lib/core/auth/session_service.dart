@@ -10,6 +10,10 @@ class SessionService {
   static const String _keyCollectorId = 'collector_id';
   static const String _keyPinHash = 'collector_pin_hash';
   static const String _keyLocale = 'preferred_locale';
+  static const String _keyAuthToken = 'auth_jwt_token';
+  static const String _keyOperatingArea = 'operating_area';
+  static const String _keyPhone = 'collector_phone';
+  static const String _keyDisplayName = 'collector_display_name';
 
   static final AuthService _authService = AuthService();
   static final Map<String, dynamic> _inMemoryPrefs = {};
@@ -100,12 +104,122 @@ class SessionService {
     return _inMemoryPrefs[_keyLocale] as String?;
   }
 
+  /// Persist preferred locale dynamically across session cache
+  static Future<void> setPreferredLocale(String locale) async {
+    final prefs = await _getPrefs();
+    if (prefs != null) {
+      await prefs.setString(_keyLocale, locale);
+    } else {
+      _inMemoryPrefs[_keyLocale] = locale;
+    }
+  }
+
+  /// Save updated PIN hash in session cache & secure storage
+  static Future<void> savePinHash(String pinHash) async {
+    final prefs = await _getPrefs();
+    if (prefs != null) {
+      await prefs.setString(_keyPinHash, pinHash);
+    } else {
+      _inMemoryPrefs[_keyPinHash] = pinHash;
+    }
+    await _authService.savePinHash(pinHash);
+  }
+
+  /// Save JWT access token for authenticated backend sync calls
+  static Future<void> saveAuthToken(String token) async {
+    final prefs = await _getPrefs();
+    if (prefs != null) {
+      await prefs.setString(_keyAuthToken, token);
+    } else {
+      _inMemoryPrefs[_keyAuthToken] = token;
+    }
+    await _authService.saveAuthToken(token);
+  }
+
+  /// Retrieve stored JWT access token (if any)
+  static Future<String?> getAuthToken() async {
+    final prefs = await _getPrefs();
+    final cached =
+        prefs != null ? prefs.getString(_keyAuthToken) : _inMemoryPrefs[_keyAuthToken] as String?;
+    if (cached != null && cached.trim().isNotEmpty) {
+      return cached.trim();
+    }
+    return await _authService.getAuthToken();
+  }
+
+  /// Build JSON + optional Bearer JWT headers for FastAPI calls
+  static Future<Map<String, String>> getAuthHeaders() async {
+    final headers = <String, String>{'Content-Type': 'application/json'};
+    final token = await getAuthToken();
+    if (token != null && token.isNotEmpty) {
+      headers['Authorization'] = 'Bearer $token';
+    }
+    return headers;
+  }
+
+  /// Save collector's operating district / area
+  static Future<void> saveOperatingArea(String district) async {
+    final prefs = await _getPrefs();
+    if (prefs != null) {
+      await prefs.setString(_keyOperatingArea, district);
+    } else {
+      _inMemoryPrefs[_keyOperatingArea] = district;
+    }
+  }
+
+  /// Read collector's saved operating district / area
+  static Future<String?> getOperatingArea() async {
+    final prefs = await _getPrefs();
+    if (prefs != null) {
+      return prefs.getString(_keyOperatingArea);
+    }
+    return _inMemoryPrefs[_keyOperatingArea] as String?;
+  }
+
+  /// Save collector phone (optional)
+  static Future<void> savePhone(String phone) async {
+    final prefs = await _getPrefs();
+    if (prefs != null) {
+      await prefs.setString(_keyPhone, phone);
+    } else {
+      _inMemoryPrefs[_keyPhone] = phone;
+    }
+  }
+
+  /// Read collector phone
+  static Future<String?> getPhone() async {
+    final prefs = await _getPrefs();
+    if (prefs != null) {
+      return prefs.getString(_keyPhone);
+    }
+    return _inMemoryPrefs[_keyPhone] as String?;
+  }
+
+  /// Save collector display/shop name
+  static Future<void> saveDisplayName(String name) async {
+    final prefs = await _getPrefs();
+    if (prefs != null) {
+      await prefs.setString(_keyDisplayName, name);
+    } else {
+      _inMemoryPrefs[_keyDisplayName] = name;
+    }
+  }
+
+  /// Read collector display/shop name
+  static Future<String?> getDisplayName() async {
+    final prefs = await _getPrefs();
+    if (prefs != null) {
+      return prefs.getString(_keyDisplayName);
+    }
+    return _inMemoryPrefs[_keyDisplayName] as String?;
+  }
+
   /// Verify entered PIN against cached PIN hash
   static Future<bool> verifyPin(String enteredHash) async {
     final prefs = await _getPrefs();
     final savedHash =
         prefs != null ? prefs.getString(_keyPinHash) : _inMemoryPrefs[_keyPinHash] as String?;
-    if (savedHash != null && savedHash == enteredHash) {
+    if (savedHash != null && savedHash.isNotEmpty && savedHash == enteredHash) {
       return true;
     }
     return await _authService.verifyPin(enteredHash);
@@ -119,6 +233,10 @@ class SessionService {
       await prefs.remove(_keyCollectorId);
       await prefs.remove(_keyPinHash);
       await prefs.remove(_keyLocale);
+      await prefs.remove(_keyAuthToken);
+      await prefs.remove(_keyOperatingArea);
+      await prefs.remove(_keyPhone);
+      await prefs.remove(_keyDisplayName);
     }
     _inMemoryPrefs.clear();
     await _authService.clearAll();

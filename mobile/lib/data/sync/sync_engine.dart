@@ -6,6 +6,8 @@ import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../core/auth/session_service.dart';
 import '../../core/config/app_config.dart';
 import '../local_database.dart';
 import '../repositories/price_repository.dart';
@@ -30,8 +32,8 @@ class SyncEngineState {
 }
 
 /// Offline-first Sync Engine following /docs/OFFLINE_STRATEGY.md.
-/// Listens to network connectivity changes, maintains exponential backoff,
-/// and synchronizes outbound queue and inbound cached data.
+/// Listens to network connectivity & Supabase Realtime changes, maintains exponential
+/// backoff, and synchronizes outbound queue and inbound cached data.
 class SyncEngine {
   SyncEngine({
     required AppDatabase db,
@@ -43,6 +45,7 @@ class SyncEngine {
         _connectivity = connectivity ?? Connectivity(),
         serverBaseUrl = serverBaseUrl ?? AppConfig.apiBaseUrl {
     _initConnectivityListener();
+    _initRealtimePriceSubscription();
   }
 
   final AppDatabase _db;
@@ -70,6 +73,7 @@ class SyncEngine {
   SyncEngineState get currentState => _currentState;
 
   StreamSubscription<ConnectivityResult>? _connectivitySub;
+  RealtimeChannel? _pricesRealtimeChannel;
   Timer? _backoffTimer;
   int _consecutiveFailures = 0;
   bool _isDisposed = false;
@@ -101,6 +105,89 @@ class SyncEngine {
     });
   }
 
+  void _initRealtimePriceSubscription() {
+    try {
+      if (Platform.environment.containsKey('FLUTTER_TEST')) return;
+    } catch (_) {}
+    if (!AppConfig.isSupabaseConfigured) return;
+
+    try {
+      final client = Supabase.instance.client;
+      _pricesRealtimeChannel = client
+          .channel('mobile-prices-sync')
+          .onPostgresChanges(
+            event: PostgresChangeEvent.all,
+            schema: 'public',
+            table: 'prices',
+            callback: (payload) async {
+              final record = payload.newRecord;
+              if (record.isNotEmpty) {
+                await _upsertPriceRecord(record);
+              }
+            },
+          )
+          .subscribe();
+    } catch (e) {
+      debugPrint('[SyncEngine] Supabase Realtime prices subscription skipped: $e');
+    }
+  }
+
+  Future<void> _upsertPriceRecord(Map<String, dynamic> p) async {
+    try {
+      final id = p['id']?.toString() ?? '';
+      final rawCat = p['category']?.toString() ?? 'PCB';
+      final category = PriceRepository.normalizeCategory(rawCat);
+      final buyingPrice = (p['buying_price'] as num?)?.toDouble();
+      if (buyingPrice == null || buyingPrice <= 0) return;
+      final district = p['district']?.toString() ?? 'Palghar';
+      final recordedAt = DateTime.tryParse(p['recorded_at']?.toString() ?? '') ?? DateTime.now();
+      final sellingQuoted = (p['selling_quoted_price'] as num? ?? buyingPrice).toDouble();
+      final marketMin = (p['market_min'] as num? ?? buyingPrice * 0.9).toDouble();
+      final marketMax = (p['market_max'] as num? ?? buyingPrice * 1.1).toDouble();
+
+      final cacheKey = 'PRICE-${district.toUpperCase()}-$category';
+      await _db.into(_db.cachedPrices).insertOnConflictUpdate(
+            CachedPricesCompanion.insert(
+              id: cacheKey,
+              category: category,
+              subCategory: Value(p['sub_category']?.toString()),
+              district: district,
+              latitude: (p['latitude'] as num?)?.toDouble() ?? 19.6967,
+              longitude: (p['longitude'] as num?)?.toDouble() ?? 72.7699,
+              recordedAt: recordedAt,
+              buyingPrice: buyingPrice,
+              sellingQuotedPrice: sellingQuoted,
+              marketMin: marketMin,
+              marketMax: marketMax,
+              source: Value(p['source']?.toString() ?? 'server_sync'),
+              createdAt: DateTime.now(),
+            ),
+          );
+
+      if (id.isNotEmpty && id != cacheKey) {
+        await _db.into(_db.cachedPrices).insertOnConflictUpdate(
+              CachedPricesCompanion.insert(
+                id: id,
+                category: category,
+                subCategory: Value(p['sub_category']?.toString()),
+                district: district,
+                latitude: (p['latitude'] as num?)?.toDouble() ?? 19.6967,
+                longitude: (p['longitude'] as num?)?.toDouble() ?? 72.7699,
+                recordedAt: recordedAt,
+                buyingPrice: buyingPrice,
+                sellingQuotedPrice: sellingQuoted,
+                marketMin: marketMin,
+                marketMax: marketMax,
+                source: Value(p['source']?.toString() ?? 'server_sync'),
+                createdAt: DateTime.now(),
+              ),
+            );
+      }
+    } catch (e) {
+      debugPrint('[SyncEngine] Failed upserting price record: $e');
+    }
+  }
+
   Future<void> _checkInitialConnectivity() async {
     final hasNet = await _checkNetworkAvailable();
     if (!hasNet) {
@@ -117,7 +204,7 @@ class SyncEngine {
       _updateState(SyncStatus.offline);
     } else {
       _updateState(SyncStatus.onlineIdle);
-      triggerSync();
+      unawaited(triggerSync());
     }
   }
 
@@ -160,10 +247,7 @@ class SyncEngine {
     _updateState(SyncStatus.syncing);
 
     try {
-      // 1. Push pending local operations
       await _pushPendingQueue();
-
-      // 2. Pull server updates (rates, safety)
       await _pullServerUpdates();
 
       _consecutiveFailures = 0;
@@ -194,6 +278,7 @@ class SyncEngine {
       };
     }).toList();
 
+    final headers = await SessionService.getAuthHeaders();
     bool pushSucceeded = false;
     Exception? lastException;
 
@@ -202,7 +287,7 @@ class SyncEngine {
         final response = await _http
             .post(
               Uri.parse('$base/sync/push'),
-              headers: {'Content-Type': 'application/json'},
+              headers: headers,
               body: jsonEncode({'operations': operations}),
             )
             .timeout(const Duration(seconds: 8));
@@ -210,7 +295,6 @@ class SyncEngine {
         if (response.statusCode == 200 || response.statusCode == 201) {
           debugPrint(
               '[SyncEngine] Push succeeded: ${pendingEntries.length} ops sent to $base/sync/push');
-          // Mark all pushed entries completed
           for (final entry in pendingEntries) {
             await (_db.update(_db.syncQueueEntries)
                   ..where((e) => e.clientTxId.equals(entry.clientTxId)))
@@ -218,16 +302,12 @@ class SyncEngine {
               status: Value('completed'),
             ));
 
-            // FIX: localTransactions is keyed by clientLotUuid, not clientTxId.
-            // These are the same UUID value for create_lot operations, but we must
-            // match on the correct column or the update silently touches 0 rows.
             await (_db.update(_db.localTransactions)
                   ..where((t) => t.clientLotUuid.equals(entry.clientTxId)))
                 .write(LocalTransactionsCompanion(
               isSynced: const Value(true),
               syncedAt: Value(DateTime.now()),
             ));
-            debugPrint('[SyncEngine] Marked synced: clientLotUuid=${entry.clientTxId}');
           }
           pushSucceeded = true;
           break;
@@ -246,66 +326,139 @@ class SyncEngine {
   }
 
   Future<void> _pullServerUpdates() async {
+    final headers = await SessionService.getAuthHeaders();
+
     for (final base in _candidateUrls) {
       try {
         final response = await _http
             .get(
               Uri.parse('$base/sync/pull?since=2026-01-01T00:00:00Z'),
+              headers: headers,
             )
             .timeout(const Duration(seconds: 8));
 
         if (response.statusCode == 200) {
-          final data = jsonDecode(response.body);
+          final data = jsonDecode(response.body) as Map<String, dynamic>;
+
+          // 1. Prices
           final prices = data['prices'] as List<dynamic>? ?? [];
-
-          for (final p in prices) {
-            final id = p['id'].toString();
-            final rawCat = p['category'] as String;
-            final category = PriceRepository.normalizeCategory(rawCat);
-            final buyingPrice = (p['buying_price'] as num).toDouble();
-            final district = p['district'] as String? ?? 'Palghar';
-            final recordedAt = DateTime.tryParse(p['recorded_at'] ?? '') ?? DateTime.now();
-            final sellingQuoted = (p['selling_quoted_price'] as num? ?? buyingPrice).toDouble();
-            final marketMin = (p['market_min'] as num? ?? buyingPrice * 0.9).toDouble();
-            final marketMax = (p['market_max'] as num? ?? buyingPrice * 1.1).toDouble();
-
-            final cacheKey = 'PRICE-${district.toUpperCase()}-$category';
-            await _db.into(_db.cachedPrices).insertOnConflictUpdate(
-                  CachedPricesCompanion.insert(
-                    id: cacheKey,
-                    category: category,
-                    subCategory: Value(p['sub_category'] as String?),
-                    district: district,
-                    latitude: 19.6967,
-                    longitude: 72.7699,
-                    recordedAt: recordedAt,
-                    buyingPrice: buyingPrice,
-                    sellingQuotedPrice: sellingQuoted,
-                    marketMin: marketMin,
-                    marketMax: marketMax,
-                    createdAt: DateTime.now(),
-                  ),
-                );
-
-            if (id != cacheKey) {
-              await _db.into(_db.cachedPrices).insertOnConflictUpdate(
-                    CachedPricesCompanion.insert(
-                      id: id,
-                      category: category,
-                      subCategory: Value(p['sub_category'] as String?),
-                      district: district,
-                      latitude: 19.6967,
-                      longitude: 72.7699,
-                      recordedAt: recordedAt,
-                      buyingPrice: buyingPrice,
-                      sellingQuotedPrice: sellingQuoted,
-                      marketMin: marketMin,
-                      marketMax: marketMax,
-                      createdAt: DateTime.now(),
-                    ),
-                  );
+          for (final item in prices) {
+            if (item is Map<String, dynamic>) {
+              await _upsertPriceRecord(item);
             }
           }
+
+          // 2. Materials catalog
+          final materials = data['materials'] as List<dynamic>? ?? [];
+          for (final m in materials) {
+            if (m is! Map<String, dynamic>) continue;
+            await _db.into(_db.localMaterials).insertOnConflictUpdate(
+                  LocalMaterialsCompanion.insert(
+                    id: m['id'].toString(),
+                    category: PriceRepository.normalizeCategory(
+                        m['category']?.toString() ?? 'Other'),
+                    subCategory: m['sub_category']?.toString() ?? 'Standard',
+                    description: m['description']?.toString() ?? '',
+                    imageRef: Value(m['image_ref']?.toString()),
+                    approxWeightKg: (m['approx_weight_kg'] as num?)?.toDouble() ?? 1.0,
+                    condition: m['condition']?.toString() ?? 'broken',
+                    sourceType: m['source_type']?.toString() ?? 'household',
+                    estimatedValue: (m['estimated_value'] as num?)?.toDouble() ?? 0.0,
+                    createdAt:
+                        DateTime.tryParse(m['created_at']?.toString() ?? '') ?? DateTime.now(),
+                    updatedAt:
+                        DateTime.tryParse(m['updated_at']?.toString() ?? '') ?? DateTime.now(),
+                  ),
+                );
+          }
+
+          // 3. Recyclers directory
+          final recyclers = data['recyclers'] as List<dynamic>? ?? [];
+          for (final r in recyclers) {
+            if (r is! Map<String, dynamic>) continue;
+            await _db.into(_db.cachedRecyclers).insertOnConflictUpdate(
+                  CachedRecyclersCompanion.insert(
+                    id: r['id'].toString(),
+                    name: r['name']?.toString() ?? 'Authorized Recycler',
+                    latitude: (r['latitude'] as num?)?.toDouble() ?? 0.0,
+                    longitude: (r['longitude'] as num?)?.toDouble() ?? 0.0,
+                    materialsAcceptedJson: jsonEncode(r['materials_accepted'] ?? []),
+                    authorizationNumber:
+                        r['authorization_number']?.toString() ?? r['id'].toString(),
+                    authorizationBody: r['authorization_body']?.toString() ?? 'CPCB',
+                    authorizationStatus: r['authorization_status']?.toString() ?? 'verified',
+                    authorizationValidTill:
+                        DateTime.tryParse(r['authorization_valid_till']?.toString() ?? '') ??
+                            DateTime.now().add(const Duration(days: 365)),
+                    phone: r['phone']?.toString() ?? '',
+                    offeredRatesJson: jsonEncode(r['offered_rates'] ?? {}),
+                    pickupAvailable: Value(r['pickup_available'] == true),
+                    pickupRadiusKm: Value((r['pickup_radius_km'] as num?)?.toDouble() ?? 0.0),
+                    serviceAreaJson: jsonEncode(r['service_area'] ?? {}),
+                    rating: Value((r['rating'] as num?)?.toDouble() ?? 0.0),
+                    cachedAt: DateTime.now(),
+                  ),
+                );
+          }
+
+          // 4. Collector's synced lots
+          final myLots = data['my_lots'] as List<dynamic>? ?? [];
+          for (final l in myLots) {
+            if (l is! Map<String, dynamic>) continue;
+            final lotId = l['lot_id']?.toString();
+            if (lotId == null || lotId.isEmpty) continue;
+            await _db.into(_db.localTransactions).insertOnConflictUpdate(
+                  LocalTransactionsCompanion.insert(
+                    lotId: lotId,
+                    clientLotUuid: l['client_lot_id']?.toString() ?? lotId,
+                    collectorId: l['collector_id']?.toString() ?? '',
+                    category: PriceRepository.normalizeCategory(
+                        l['category']?.toString() ?? 'Other'),
+                    weightKg: (l['weight_kg'] as num?)?.toDouble() ?? 0.0,
+                    quotedPrice: (l['quoted_price'] as num?)?.toDouble() ?? 0.0,
+                    finalPrice: Value((l['final_price'] as num?)?.toDouble()),
+                    recyclerId: Value(l['recycler_id']?.toString()),
+                    collectionLat: (l['collection_lat'] as num?)?.toDouble() ?? 0.0,
+                    collectionLng: (l['collection_lng'] as num?)?.toDouble() ?? 0.0,
+                    handoverLat: Value((l['handover_lat'] as num?)?.toDouble()),
+                    handoverLng: Value((l['handover_lng'] as num?)?.toDouble()),
+                    createdAt:
+                        DateTime.tryParse(l['created_at']?.toString() ?? '') ?? DateTime.now(),
+                    handoverAt:
+                        Value(DateTime.tryParse(l['handover_at']?.toString() ?? '')),
+                    paymentStatus: Value(l['payment_status']?.toString() ?? 'pending'),
+                    transactionStatus: Value(l['transaction_status']?.toString() ?? 'draft'),
+                    anomalyFlag: Value(l['anomaly_flag'] == true),
+                    anomalyReason: Value(l['anomaly_reason']?.toString()),
+                    isSynced: const Value(true),
+                    syncedAt: Value(DateTime.now()),
+                  ),
+                );
+          }
+
+          // 5. Collector's ledger entries
+          final myLedger = data['my_ledger'] as List<dynamic>? ?? [];
+          for (final entry in myLedger) {
+            if (entry is! Map<String, dynamic>) continue;
+            final entryId = entry['id']?.toString();
+            if (entryId == null || entryId.isEmpty) continue;
+            await _db.into(_db.localLedger).insertOnConflictUpdate(
+                  LocalLedgerCompanion.insert(
+                    id: entryId,
+                    collectorId: entry['collector_id']?.toString() ?? '',
+                    lotId: Value(entry['lot_id']?.toString()),
+                    entryType: entry['entry_type']?.toString() ?? 'credit',
+                    amount: (entry['amount'] as num?)?.toDouble() ?? 0.0,
+                    paymentMode: Value(entry['payment_mode']?.toString() ?? 'pending'),
+                    description: entry['description']?.toString() ?? '',
+                    balanceAfter: (entry['balance_after'] as num?)?.toDouble() ?? 0.0,
+                    recordedAt:
+                        DateTime.tryParse(entry['recorded_at']?.toString() ?? '') ?? DateTime.now(),
+                    isSynced: const Value(true),
+                  ),
+                );
+          }
+
           break; // Pull succeeded on this URL
         }
       } catch (e) {
@@ -321,7 +474,6 @@ class SyncEngine {
     } catch (_) {}
     if (_currentState.status == SyncStatus.offline) return;
 
-    // Exponential backoff: min(60s, 2^(attempts-1)) with small jitter
     final delaySeconds = min(60, pow(2, min(_consecutiveFailures, 6)).toInt());
     final jitter = Random().nextInt(3);
     final duration = Duration(seconds: delaySeconds + jitter);
@@ -336,6 +488,7 @@ class SyncEngine {
   void dispose() {
     _isDisposed = true;
     _connectivitySub?.cancel();
+    _pricesRealtimeChannel?.unsubscribe();
     _backoffTimer?.cancel();
     _stateController.close();
   }

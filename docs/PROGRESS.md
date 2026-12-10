@@ -4,6 +4,81 @@ Living record of project deliverables, milestones completed, and pending roadmap
 
 ---
 
+## Current Status: Phase 3 — Flutter Mobile Realtime Sync & Bug Fixes (Completed)
+
+### Completed Items
+- [x] **Flutter Mobile Realtime Sync & Audit Bug Fixes (Phase 3)**:
+  - **Dependencies & Supabase Realtime Sync** ([pubspec.yaml](file:///c:/dev/kabadiwala-connect/mobile/pubspec.yaml), [app_config.dart](file:///c:/dev/kabadiwala-connect/mobile/lib/core/config/app_config.dart), [main.dart](file:///c:/dev/kabadiwala-connect/mobile/lib/main.dart), [sync_engine.dart](file:///c:/dev/kabadiwala-connect/mobile/lib/data/sync/sync_engine.dart), [pickup_provider.dart](file:///c:/dev/kabadiwala-connect/mobile/lib/data/providers/pickup_provider.dart), [main_navigation_shell.dart](file:///c:/dev/kabadiwala-connect/mobile/lib/ui/screens/main_navigation_shell.dart)):
+    - Added `supabase_flutter: ^2.6.0` and `geocoding: ^3.0.0` to `mobile/pubspec.yaml`; initialized Supabase in `main.dart` using `--dart-define=SUPABASE_URL` and `--dart-define=SUPABASE_ANON_KEY`.
+    - Fixed stray closing brace in [offline_handover_service.dart](file:///c:/dev/kabadiwala-connect/mobile/lib/core/handover/offline_handover_service.dart) and aligned canonical HMAC-SHA256 payload keys (`lot_id`, `handover_ref_no`, `weight_kg`, `gps_lat`, `gps_lng`, `timestamp`) with backend verification.
+    - Attached stored JWT `Authorization` headers via [session_service.dart](file:///c:/dev/kabadiwala-connect/mobile/lib/core/auth/session_service.dart) and [auth_service.dart](file:///c:/dev/kabadiwala-connect/mobile/lib/core/auth/auth_service.dart) across `SyncEngine`, `LotRepository`, `OfflineHandoverService`, and `PickupDispatchNotifier`.
+    - Expanded `SyncEngine._pullServerUpdates` to parse and persist `materials`, `recyclers`, `my_lots`, and `my_ledger` alongside `prices`.
+    - Subscribed to Supabase Realtime `postgres_changes` on `prices` (upserting directly into Drift `CachedPrices` with live updates in `PriceBoardScreen` and `AddLotScreen`) and `pickup_requests` (triggering `pickupDispatchProvider` and [pickup_alert_dialog.dart](file:///c:/dev/kabadiwala-connect/mobile/lib/ui/widgets/pickup_alert_dialog.dart) displaying all citizen scrap photos and `weight_category`, replacing hardcoded `'demo-pickup-01'`).
+  - **Auth, PIN Verification & Profile Tab (`TC-A01`, `TC-A02`, `TC-A03`)** ([pin_login_screen.dart](file:///c:/dev/kabadiwala-connect/mobile/lib/ui/screens/pin_login_screen.dart), [profile_screen.dart](file:///c:/dev/kabadiwala-connect/mobile/lib/ui/screens/profile_screen.dart)):
+    - Removed null/empty `quickPinHash` bypass in `PinLoginScreen`.
+    - Added dedicated **Profile** tab in `MainNavigationShell` showing collector ID, optional phone/shop name, live GPS/manual operating district picker, reactive language switcher (`मराठी` / `हिंदी` / `English`), and **Change PIN** verification requiring the current 4-digit PIN.
+  - **In-App Dynamic Language Switching & Price Board Layout (`TC-A02`, `TC-A04`)** ([price_board_screen.dart](file:///c:/dev/kabadiwala-connect/mobile/lib/ui/screens/price_board_screen.dart), [add_lot_screen.dart](file:///c:/dev/kabadiwala-connect/mobile/lib/ui/screens/add_lot_screen.dart), [earnings_screen.dart](file:///c:/dev/kabadiwala-connect/mobile/lib/ui/screens/earnings_screen.dart), [safety_screen.dart](file:///c:/dev/kabadiwala-connect/mobile/lib/ui/screens/safety_screen.dart)):
+    - Added reactive language switching in `MainNavigationShell` and `ProfileScreen` syncing `appLocaleProvider`, `SessionService.setPreferredLocale()`, and Drift `CollectorProfile.preferredLanguage`.
+    - Added `showAppBar` flag to suppress duplicate nested `AppBar`s inside `MainNavigationShell`, added full English headings/labels in `PriceBoardScreen`, fixed `RenderFlex` overflow on narrow viewports, and fixed same-second `server_sync` price precedence over `synthetic` seed rows.
+  - **Consolidated GPS Geocoding & Image Compression (`TC-A05`, `TC-A06`)** ([services/location_service.dart](file:///c:/dev/kabadiwala-connect/mobile/lib/core/services/location_service.dart), [hardware/location_service.dart](file:///c:/dev/kabadiwala-connect/mobile/lib/core/hardware/location_service.dart), [handover_initiate_screen.dart](file:///c:/dev/kabadiwala-connect/mobile/lib/ui/screens/handover_initiate_screen.dart), [image_processor.dart](file:///c:/dev/kabadiwala-connect/mobile/lib/core/hardware/image_processor.dart)):
+    - Consolidated `LocationService` to use `LocationAccuracy.high` + `placemarkFromCoordinates` (`geocoding`) resolving actual locality/city (`"Detecting GPS..."` while pending).
+    - Added Camera vs. Gallery modal bottom sheet in `AddLotScreen` and rewrote `ImageProcessor._compressBytes` to decode/resize/re-encode valid JPEGs `<= 200 KB` via `package:image`.
+  - **Verification**:
+    - `flutter analyze --no-pub`: **0 errors** (exited with code 0).
+    - `flutter test --no-pub`: **104 tests passed** (including [phase3_fixes_test.dart](file:///c:/dev/kabadiwala-connect/mobile/test/phase3_fixes_test.dart)).
+
+---
+
+## Current Status: Phase 2 — Web Portal Realtime Sync & Bug Fixes (Completed)
+
+### Completed Items
+- [x] **Web Portal Realtime Sync & Bug Fixes (Phase 2)**:
+  - **Supabase Client & Realtime Hook** ([supabaseClient.ts](file:///c:/dev/kabadiwala-connect/portal/src/lib/supabaseClient.ts), [useRealtimeSync.ts](file:///c:/dev/kabadiwala-connect/portal/src/lib/useRealtimeSync.ts), [package.json](file:///c:/dev/kabadiwala-connect/portal/package.json)):
+    - Installed `@supabase/supabase-js` and initialized browser/SSR-safe `supabase` client from `NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_ANON_KEY`.
+    - Implemented `useRealtimeSync` subscribing to Supabase Realtime `postgres_changes` (`*` events) across `prices`, `pickup_requests`, `transactions`, and `traceability`.
+  - **Citizen Portal Fixes (TC-BA01–TC-BA04)** ([PublicDashboardView.tsx](file:///c:/dev/kabadiwala-connect/portal/src/components/views/PublicDashboardView.tsx), [page.tsx](file:///c:/dev/kabadiwala-connect/portal/src/app/pickup/page.tsx), [imageUtils.ts](file:///c:/dev/kabadiwala-connect/portal/src/lib/imageUtils.ts), [geoUtils.ts](file:///c:/dev/kabadiwala-connect/portal/src/lib/geoUtils.ts), [api.ts](file:///c:/dev/kabadiwala-connect/portal/src/lib/api.ts)):
+    - **Weight Category (`TC-BA01`)**: Added required Estimated Weight Category selector (`< 5 kg`, `5–20 kg`, `20–50 kg`, `50+ kg`) and persisted `weight_category` + `preferred_time_slot` via `POST /api/v1/pickup/create`.
+    - **Multi-Photo Upload (`TC-BA02`)**: Updated both forms to `multiple` supporting 1–4 photos with preview thumbnails, removal controls, `compressScrapImage` (< 800 KB), and direct `supabase.storage.from("scrap-photos").upload(...)` into `pickups/` with explicit error reporting on upload failure.
+    - **GPS Reverse Geocoding (`TC-BA03`)**: Removed hardcoded Bandra/Amravati address defaults; initialized address as `"Detecting current location..."`, acquired high-accuracy GPS (`navigator.geolocation.getCurrentPosition`), reverse-geocoded actual street/city via OpenStreetMap Nominatim, and preserved manual editing.
+    - **Live Bookings & Rates (`TC-BA04`)**: Removed mock `myPickups` rows; fetched real bookings via `GET /api/v1/pickup/my-requests`, prepended newly created bookings immediately, synced `pickup_requests` live via `useRealtimeSync`, and replaced hardcoded Price Board rates with live `GET /api/v1/prices/board` + Realtime `prices` updates.
+  - **Recycler & Admin Portal Fixes (TC-BB01, TC-BB02, TC-BC01)** ([RecyclerProfileView.tsx](file:///c:/dev/kabadiwala-connect/portal/src/components/views/RecyclerProfileView.tsx), [RecyclerDashboardView.tsx](file:///c:/dev/kabadiwala-connect/portal/src/components/views/RecyclerDashboardView.tsx), [HandoverConfirmationView.tsx](file:///c:/dev/kabadiwala-connect/portal/src/components/views/HandoverConfirmationView.tsx), [AdminPriceBoardView.tsx](file:///c:/dev/kabadiwala-connect/portal/src/components/views/AdminPriceBoardView.tsx)):
+    - Loaded Recycler offered rates dynamically from `GET /api/v1/prices/board` + Realtime `prices`, removed companion-district silent duplication in `overridePriceApi`, passed `recycler_id`, and surfaced explicit persistence errors.
+    - Removed synthetic fallback objects from `lookupHandoverByCode`, changed `integrity_status === "verified"` checks to `=== "tamper_free"`, enforced real backend error propagation in `confirmHandoverApi`, and added live `traceability`/`transactions` Realtime refresh.
+    - Updated `AdminPriceBoardView` to reload live board data after `POST /api/v1/prices` and on Realtime `prices` updates.
+  - **Verification**:
+    - `npx tsc --noEmit` in `portal/`: exited with code 0.
+    - `npm run build` (`next build` 16.3.7 Turbopack) in `portal/`: exited with code 0 across all routes (`/`, `/_not-found`, `/pickup`, `/pickup/track/[code]`).
+
+---
+
+## Current Status: Phase 1 — Backend, Sync & Schema Audit Fixes (Completed)
+
+### Completed Items
+- [x] **Database & FastAPI Backend Fixes (Phase 1)**:
+  - **Alembic Migration `0005_sync_schema_and_realtime`** ([0005_sync_schema_and_realtime.py](file:///c:/dev/kabadiwala-connect/backend/alembic/versions/0005_sync_schema_and_realtime.py)):
+    - Added `'public'` to `userrole` PostgreSQL enum and added `name` and `address` columns to `users`.
+    - Added `collector_confirmed` and `recycler_confirmed` boolean columns (server default `false`) + indexes to `transactions` and `ledger_entries`.
+    - Added `weight_category` (`VARCHAR(32)`) and `preferred_time_slot` (`VARCHAR(64)`) to `pickup_requests` (`backend/app/models/pickup.py`, `backend/app/schemas/pickup.py`, `backend/app/api/v1/pickup.py`), persisting them alongside the full `photo_urls` list.
+    - Enabled Supabase Realtime publication (`ALTER PUBLICATION supabase_realtime ADD TABLE prices, pickup_requests, transactions, traceability;`) guarded inside `DO $$ ... EXCEPTION WHEN duplicate_object THEN NULL; END $$;`.
+  - **Offline Sync 422 Fix** ([sync.py](file:///c:/dev/kabadiwala-connect/backend/app/schemas/sync.py), [sync_service.py](file:///c:/dev/kabadiwala-connect/backend/app/services/sync_service.py)):
+    - Expanded `SyncOperation.action` regex to allow `record_handover` and `report_price`.
+    - Fixed `SyncService.push_batch` `record_handover` fallback `Transaction` creation (removed invalid `client_lot_id` kwarg and supplied `collection_location`) and added `report_price` persistence via `PricesService.report_price`.
+  - **QR Handover Verification Fix** ([handover_service.py](file:///c:/dev/kabadiwala-connect/backend/app/services/handover_service.py), [verify.py](file:///c:/dev/kabadiwala-connect/backend/app/api/v1/verify.py)):
+    - Imported `SyncQueue` from `app.models.schema` to fix `NameError` in `verify_handover_public`.
+    - Standardized canonical HMAC-SHA256 payload signing over `("lot_id", "handover_ref_no", "weight_kg", "gps_lat", "gps_lng", "timestamp")` with `json.dumps(..., sort_keys=True, separators=(",", ":"))`.
+    - Removed false-positive fallback matching unrelated unconfirmed transactions; unknown `handover_ref_no` now returns HTTP 404.
+  - **Rate Persistence Fix** ([prices.py](file:///c:/dev/kabadiwala-connect/backend/app/api/v1/prices.py), [prices_service.py](file:///c:/dev/kabadiwala-connect/backend/app/services/prices_service.py)):
+    - `POST /api/v1/prices` persists exact submitted `district`/`category`, syncs `recyclers.offered_rates` JSONB when `recycler_id` is linked or submitted by a recycler, and `GET /api/v1/prices/board` immediately surfaces authoritative `field_survey` / `recycler_quote` rate updates.
+  - **Verification**:
+    - `pytest` in `backend/` (`Python 3.11.9`): **96 passed in 11.84s** (updated `test_migrations.py`, `test_pickup_api.py`, `test_sync_api.py`, `test_handover_api.py`, `test_prices_api.py`).
+
+### Pending Items (Next Phases)
+- [ ] Align Flutter `OfflineHandoverService` canonical HMAC payload, fix duplicate closing brace, and attach JWT auth headers to `SyncEngine` / `LotRepository`.
+- [ ] Wire `pickupDispatchProvider` and `cached_network_image` / Supabase photo uploads in Flutter and Web Portal.
+- [ ] Replace remaining hardcoded mock views in Web Portal (`AdminVerificationQueueView`, `AdminExpiryAlertsView`, `AdminAnomalyReviewView`, `AdminAnalyticsView`, `DownstreamTrackingView`, `RecyclerDashboardView`) with live FastAPI calls.
+
+---
+
 ## Current Status: Phase 20 (Photo-First Citizen Pickup Flow & Cross-Platform Sync)
 
 ### Completed Items

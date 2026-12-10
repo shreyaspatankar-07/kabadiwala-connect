@@ -14,7 +14,10 @@ from app.schemas.recyclers import RecyclerResponse
 
 class SyncOperation(BaseModel):
     client_tx_id: str = Field(..., description="Unique client transaction UUID for idempotency")
-    action: str = Field(..., pattern=r"^(create_lot|update_lot|record_cash_payment)$")
+    action: str = Field(
+        ...,
+        pattern=r"^(create_lot|update_lot|record_cash_payment|record_handover|report_price)$",
+    )
     payload: dict[str, Any]
     client_timestamp: datetime
 

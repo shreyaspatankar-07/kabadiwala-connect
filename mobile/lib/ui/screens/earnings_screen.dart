@@ -24,6 +24,7 @@ class EarningsScreen extends StatefulWidget {
     this.locale = 'mr',
     this.ledgerRepository,
     this.onPdfExported,
+    this.showAppBar = true,
   });
 
   final AppDatabase db;
@@ -32,6 +33,7 @@ class EarningsScreen extends StatefulWidget {
   final String locale;
   final LedgerRepository? ledgerRepository;
   final ValueChanged<String>? onPdfExported;
+  final bool showAppBar;
 
   @override
   State<EarningsScreen> createState() => _EarningsScreenState();
@@ -466,43 +468,29 @@ class _EarningsScreenState extends State<EarningsScreen> {
         ? 'माझी कमाई व हिशोब (Earnings)'
         : (isHi ? 'मेरी कमाई व हिसाब (Earnings)' : 'My Earnings & Ledger');
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(title, style: const TextStyle(fontWeight: FontWeight.w900)),
-        actions: [
-          SpeakerButton(
-            promptKey: 'tabEarnings',
-            audioService: widget.audioService,
-            tooltip: isMr
-                ? 'कमाई माहिती ऐका'
-                : (isHi ? 'कमाई की जानकारी सुनें' : 'Listen Earnings Info'),
-          ),
-          const SizedBox(width: 8),
-        ],
-      ),
-      body: _isLoading
-          ? const Center(child: CircularProgressIndicator())
-          : RefreshIndicator(
-              onRefresh: _loadOverview,
-              child: SingleChildScrollView(
-                physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 12.0),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    // Top Segmented Switcher: [Earnings & Ledger] vs [My Lots]
-                    Container(
-                      margin: const EdgeInsets.only(bottom: 16),
-                      padding: const EdgeInsets.all(4),
-                      decoration: BoxDecoration(
-                        color: Colors.grey.shade200,
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: InkWell(
-                              onTap: () {
+    final bodyContent = _isLoading
+        ? const Center(child: CircularProgressIndicator())
+        : RefreshIndicator(
+            onRefresh: _loadOverview,
+            child: SingleChildScrollView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 12.0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // Top Segmented Switcher: [Earnings & Ledger] vs [My Lots]
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 16),
+                    padding: const EdgeInsets.all(4),
+                    decoration: BoxDecoration(
+                      color: Colors.grey.shade200,
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: InkWell(
+                            onTap: () {
                                 setState(() => _activeTab = 0);
                                 HapticService.selectionClick();
                               },
@@ -634,7 +622,27 @@ class _EarningsScreenState extends State<EarningsScreen> {
                   ],
                 ),
               ),
-            ),
+            );
+
+    if (!widget.showAppBar) {
+      return Container(color: AppTheme.backgroundLight, child: bodyContent);
+    }
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(title, style: const TextStyle(fontWeight: FontWeight.w900)),
+        actions: [
+          SpeakerButton(
+            promptKey: 'tabEarnings',
+            audioService: widget.audioService,
+            tooltip: isMr
+                ? 'कमाई माहिती ऐका'
+                : (isHi ? 'कमाई की जानकारी सुनें' : 'Listen Earnings Info'),
+          ),
+          const SizedBox(width: 8),
+        ],
+      ),
+      body: bodyContent,
     );
   }
 

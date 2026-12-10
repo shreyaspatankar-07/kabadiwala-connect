@@ -39,6 +39,8 @@ class PickupRequest(Base):
     address_text: Mapped[str | None] = mapped_column(Text, nullable=True)
     photo_urls: Mapped[list[str]] = mapped_column(JSONCompatible, default=list, nullable=False)
     categories: Mapped[list[str]] = mapped_column(JSONCompatible, default=list, nullable=False)
+    weight_category: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    preferred_time_slot: Mapped[str | None] = mapped_column(String(64), nullable=True)
     status: Mapped[PickupStatus] = mapped_column(
         Enum(PickupStatus, values_callable=lambda x: [e.value for e in x], name="pickupstatus"),
         default=PickupStatus.CREATED,

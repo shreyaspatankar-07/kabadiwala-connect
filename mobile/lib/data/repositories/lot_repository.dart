@@ -4,6 +4,7 @@ import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:uuid/uuid.dart';
+import '../../core/auth/session_service.dart';
 import '../../core/config/app_config.dart';
 import '../local_database.dart';
 import '../models/lot_item_draft.dart';
@@ -133,10 +134,11 @@ class LotRepository {
           'created_at': payload['created_at'],
         });
 
+        final headers = await SessionService.getAuthHeaders();
         final response = await http
             .post(
               Uri.parse('$base/lots'),
-              headers: {'Content-Type': 'application/json'},
+              headers: headers,
               body: lotBody,
             )
             .timeout(const Duration(seconds: 5));

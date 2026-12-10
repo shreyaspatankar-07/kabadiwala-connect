@@ -1,13 +1,38 @@
 "use client";
 
-import React from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import { useLanguage } from "../../context/LanguageContext";
-import { mockDashboardMetrics, mockRecyclerProfile } from "../../lib/api";
+import { mockDashboardMetrics, mockRecyclerProfile, fetchPriceBoardApi } from "../../lib/api";
+import { useRealtimeSync } from "../../lib/useRealtimeSync";
+import { PriceBoardItem } from "../../lib/types";
 import { Weight, IndianRupee, Clock, ArrowUpRight, CheckCircle2, TrendingUp } from "lucide-react";
 
 export function RecyclerDashboardView() {
   const { t } = useLanguage();
   const metrics = mockDashboardMetrics;
+  const [liveRates, setLiveRates] = useState<PriceBoardItem[]>([]);
+
+  const loadLiveRates = useCallback(async () => {
+    try {
+      const board = await fetchPriceBoardApi("Mumbai");
+      if (board && board.length > 0) {
+        setLiveRates(board);
+      }
+    } catch (err) {
+      console.warn("RecyclerDashboardView failed to fetch live rates:", err);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadLiveRates();
+  }, [loadLiveRates]);
+
+  useRealtimeSync({
+    tables: ["prices"],
+    onPricesChange: () => {
+      loadLiveRates();
+    },
+  });
 
   return (
     <div className="space-y-6">
@@ -164,10 +189,19 @@ export function RecyclerDashboardView() {
         <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl">
           <h3 className="text-base font-extrabold text-white mb-4 flex items-center justify-between">
             <span>Current Offered Rates (₹/kg)</span>
-            <span className="text-xs text-slate-400">Live Rate Card</span>
+            <span className="text-xs text-emerald-400">Live Synced Rate Card</span>
           </h3>
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-            {Object.entries(mockRecyclerProfile.offeredRates).map(([cat, rate]) => (
+            {(liveRates.length > 0
+              ? liveRates.map((item) => ({
+                  cat: item.category,
+                  rate: item.recyclerOfferedPrice || item.buyingPrice,
+                }))
+              : Object.entries(mockRecyclerProfile.offeredRates).map(([cat, rate]) => ({
+                  cat,
+                  rate,
+                }))
+            ).map(({ cat, rate }) => (
               <div
                 key={cat}
                 className="bg-slate-800/80 border border-slate-700/80 rounded-xl p-3 text-center"

@@ -94,4 +94,6 @@ async def create_price(
         raise PermissionDeniedError(
             f"Role '{current_user.role.value}' does not have permission. Allowed: ['admin', 'recycler']"
         )
+    if current_user and current_user.recycler_id and not data.recycler_id:
+        data = data.model_copy(update={"recycler_id": current_user.recycler_id})
     return await PricesService.create_price(data, db)

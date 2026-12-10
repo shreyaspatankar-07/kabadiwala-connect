@@ -49,9 +49,16 @@ class PickupCreateSchema(BaseModel):
         default="123456",
         description="Single-use SMS OTP verification code",
     )
+    weight_category: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("weight_category", "weightCategory"),
+        max_length=32,
+        description="Optional approximate weight bracket (e.g. 'light', 'medium', 'heavy')",
+    )
     preferred_time_slot: str | None = Field(
         default=None,
         validation_alias=AliasChoices("preferred_time_slot", "time_slot", "timeSlot"),
+        max_length=64,
         description="Preferred pickup time window (e.g. 'Morning 9 AM - 12 PM')",
     )
 
@@ -67,6 +74,8 @@ class PickupResponseSchema(BaseModel):
     categories: list[str]
     photo_urls: list[str]
     address_text: str | None = None
+    weight_category: str | None = None
+    preferred_time_slot: str | None = None
     latitude: float
     longitude: float
     estimated_distance_km: float | None = None

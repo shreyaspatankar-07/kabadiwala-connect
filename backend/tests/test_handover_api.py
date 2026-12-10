@@ -262,3 +262,55 @@ async def test_security_weight_mismatch_dispute_triggered(
     assert conf_data["transaction_status"] == "disputed"
     assert "Weight mismatch" in conf_data["dispute_reason"]
     assert "25.0%" in conf_data["dispute_reason"]
+
+
+@pytest.mark.asyncio
+async def test_verify_handover_unknown_code_returns_404_not_false_positive(
+    async_client: AsyncClient, seeded_matched_lot
+):
+    # Even when an unconfirmed matched lot exists in DB, an unknown handover_ref_no MUST return 404.
+    resp = await async_client.get("/api/v1/verify/ZZZZ99")
+    assert resp.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_canonical_mobile_hmac_signature_verifies_end_to_end(
+    async_client: AsyncClient, test_collector
+):
+    _, col_token = test_collector
+    col_headers = {"Authorization": f"Bearer {col_token}"}
+
+    canonical_payload = {
+        "lot_id": "KC-MH-2612-MOB01",
+        "handover_ref_no": "M8KP4R",
+        "weight_kg": 10.0,
+        "gps_lat": 19.0760,
+        "gps_lng": 72.8777,
+        "timestamp": "2026-12-11T00:00:00+00:00",
+        "category": "Cables",
+        "quoted_price": 6800.0,
+    }
+    canonical_payload["signature"] = HandoverService.sign_payload(canonical_payload)
+
+    push_resp = await async_client.post(
+        "/api/v1/sync/push",
+        headers=col_headers,
+        json={
+            "operations": [
+                {
+                    "client_tx_id": "op-mob-handover-001",
+                    "action": "record_handover",
+                    "payload": canonical_payload,
+                    "client_timestamp": "2026-12-11T00:00:00+00:00",
+                }
+            ]
+        },
+    )
+    assert push_resp.status_code == 200, push_resp.text
+
+    verify_resp = await async_client.get("/api/v1/verify/M8KP4R")
+    assert verify_resp.status_code == 200, verify_resp.text
+    verify_data = verify_resp.json()
+    assert verify_data["is_valid"] is True
+    assert verify_data["integrity_status"] == "tamper_free"
+    assert verify_data["lot_id"] == "KC-MH-2612-MOB01"

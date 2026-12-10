@@ -5,8 +5,7 @@ import 'package:image_picker/image_picker.dart';
 import '../../core/audio/audio_service.dart';
 import '../../core/auth/session_service.dart';
 import '../../core/hardware/image_processor.dart';
-import '../../core/hardware/location_service.dart';
-import '../../core/services/location_service.dart' as gps_service;
+import '../../core/services/location_service.dart';
 import '../../core/hardware/scale_service.dart';
 import '../../core/haptics/haptic_service.dart';
 import '../../core/ml/material_classifier.dart';
@@ -42,6 +41,7 @@ class AddLotScreen extends StatefulWidget {
     this.initialCategory,
     this.initialPublicCode,
     this.initialPhotoUrl,
+    this.showAppBar = true,
   });
 
   final AudioFeedbackService audioService;
@@ -56,6 +56,7 @@ class AddLotScreen extends StatefulWidget {
   final String? initialCategory;
   final String? initialPublicCode;
   final String? initialPhotoUrl;
+  final bool showAppBar;
 
   @override
   State<AddLotScreen> createState() => _AddLotScreenState();
@@ -68,6 +69,7 @@ class _AddLotScreenState extends State<AddLotScreen> {
   late TextEditingController _manualWeightController;
   StreamSubscription<double>? _scaleWeightSubscription;
   StreamSubscription<ScaleConnectionStatus>? _scaleStatusSubscription;
+  StreamSubscription<List<CachedPrice>>? _priceSubscription;
   ScaleConnectionStatus _scaleStatus = ScaleConnectionStatus.disconnected;
   String _activeCollectorId = 'KC-C-COLLECTOR';
 
@@ -115,7 +117,7 @@ class _AddLotScreenState extends State<AddLotScreen> {
       _selectedCategory = widget.initialCategory!;
     }
     _classifier = widget.materialClassifier ?? MaterialClassifier();
-    _locationService = widget.locationService ?? LocationService();
+    _locationService = widget.locationService ?? const LocationService();
     _scaleService = widget.scaleService ??
         (_isTestEnvironment ? StubBluetoothScaleService() : BleScaleService());
     _manualWeightController = TextEditingController(text: _weightInputString);
@@ -157,6 +159,7 @@ class _AddLotScreenState extends State<AddLotScreen> {
   void dispose() {
     _scaleWeightSubscription?.cancel();
     _scaleStatusSubscription?.cancel();
+    _priceSubscription?.cancel();
     _manualWeightController.dispose();
     if (widget.scaleService == null) {
       _scaleService.dispose();
@@ -179,18 +182,29 @@ class _AddLotScreenState extends State<AddLotScreen> {
       final prices =
           await widget.priceRepository.db.select(widget.priceRepository.db.cachedPrices).get();
       if (prices.isNotEmpty && mounted) {
-        setState(() {
-          for (final p in prices) {
-            final cat = PriceRepository.normalizeCategory(p.category);
-            _rates[cat] = (
-              unitPrice: p.buyingPrice,
-              minPrice: p.marketMin,
-              maxPrice: p.marketMax,
-            );
+        _applyCachedPrices(prices);
+      }
+      if (!_isTestEnvironment) {
+        _priceSubscription = widget.priceRepository.watchAllPrices().listen((livePrices) {
+          if (mounted && livePrices.isNotEmpty) {
+            _applyCachedPrices(livePrices);
           }
         });
       }
     } catch (_) {}
+  }
+
+  void _applyCachedPrices(List<CachedPrice> prices) {
+    setState(() {
+      for (final p in prices) {
+        final cat = PriceRepository.normalizeCategory(p.category);
+        _rates[cat] = (
+          unitPrice: p.buyingPrice,
+          minPrice: p.marketMin,
+          maxPrice: p.marketMax,
+        );
+      }
+    });
   }
 
   Future<void> _refreshLocation() async {
@@ -238,20 +252,91 @@ class _AddLotScreenState extends State<AddLotScreen> {
   }
 
   // ---------------------------------------------------------------------------
-  // Camera & Image Capture
+  // Camera & Gallery Image Capture (TC-A06)
   // ---------------------------------------------------------------------------
+  Future<ImageSource?> _pickImageSourceSheet() async {
+    final isMr = widget.locale == 'mr';
+    final isHi = widget.locale == 'hi';
+    return showModalBottomSheet<ImageSource>(
+      context: context,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                isMr
+                    ? 'फोटो स्रोत निवडा'
+                    : (isHi ? 'फ़ोटो स्रोत चुनें' : 'Select Photo Source'),
+                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 14),
+              SizedBox(
+                height: 56,
+                child: ElevatedButton.icon(
+                  key: const Key('btn_pick_camera'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppTheme.greenGoEarn,
+                    foregroundColor: Colors.white,
+                  ),
+                  onPressed: () => Navigator.pop(ctx, ImageSource.camera),
+                  icon: const Icon(Icons.camera_alt_rounded, size: 26),
+                  label: Text(
+                    isMr
+                        ? 'कॅमेऱ्याने फोटो काढा (Camera)'
+                        : (isHi ? 'कैमरे से फ़ोटो लें (Camera)' : 'Capture with Camera'),
+                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+              SizedBox(
+                height: 56,
+                child: OutlinedButton.icon(
+                  key: const Key('btn_pick_gallery'),
+                  onPressed: () => Navigator.pop(ctx, ImageSource.gallery),
+                  icon: const Icon(Icons.photo_library_rounded,
+                      size: 26, color: AppTheme.greenGoEarn),
+                  label: Text(
+                    isMr
+                        ? 'गॅलरीतून निवडा (Gallery)'
+                        : (isHi ? 'गैलरी से चुनें (Gallery)' : 'Choose from Gallery'),
+                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Future<void> _handleCapturePhoto() async {
     if (_currentPhotos.length >= 4) return;
 
-    // Fetch real-time device location using Geolocator
-    final String locationStr = await gps_service.LocationService.getCurrentLocationString();
-    final coords = gps_service.LocationService.parseCoordinates(locationStr);
+    ImageSource? selectedSource;
+    if (!_isTestEnvironment) {
+      selectedSource = await _pickImageSourceSheet();
+      if (selectedSource == null) return;
+    }
+
+    // Fetch real-time device location using unified LocationService
+    final String locationStr = await LocationService.getCurrentLocationString();
+    final coords = LocationService.parseCoordinates(locationStr);
     final double? currentLat = coords?.latitude ?? _currentLocation?.latitude;
     final double? currentLng = coords?.longitude ?? _currentLocation?.longitude;
 
     if (coords != null && _currentLocation != null) {
       _currentLocation = CollectorLocation(
         district: _currentLocation!.district,
+        locality: _currentLocation!.locality,
         latitude: coords.latitude,
         longitude: coords.longitude,
         isFallback: false,
@@ -271,14 +356,13 @@ class _AddLotScreenState extends State<AddLotScreen> {
       try {
         final picker = ImagePicker();
         final XFile? pickedFile = await picker.pickImage(
-          source: ImageSource.camera,
+          source: selectedSource ?? ImageSource.camera,
           maxWidth: 1024,
           maxHeight: 1024,
-          imageQuality: 75,
+          imageQuality: 80,
         );
 
         if (pickedFile == null) {
-          // User cancelled or exited camera. Never insert a mock photo in real usage.
           return;
         }
 
@@ -291,14 +375,16 @@ class _AddLotScreenState extends State<AddLotScreen> {
           locationString: locationStr,
         );
       } catch (e) {
-        debugPrint('[AddLotScreen] Camera capture error: $e');
+        debugPrint('[AddLotScreen] Camera/Gallery capture error: $e');
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text(
                 widget.locale == 'hi'
                     ? 'फोटो लेने में त्रुटि हुई। कृपया पुनः प्रयास करें।'
-                    : 'फोटो काढण्यात त्रुटी आली. कृपया पुन्हा प्रयत्न करा.',
+                    : (widget.locale == 'en'
+                        ? 'Error capturing photo. Please try again.'
+                        : 'फोटो काढण्यात त्रुटी आली. कृपया पुन्हा प्रयत्न करा.'),
               ),
               backgroundColor: Colors.red,
             ),
@@ -615,6 +701,60 @@ class _AddLotScreenState extends State<AddLotScreen> {
   Widget build(BuildContext context) {
     final locale = widget.locale;
 
+    final bodyContent = SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 12.0),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // 1. Camera / Gallery Photo Capture Section
+            CameraCaptureCard(
+              photos: _currentPhotos,
+              onCapturePhoto: _handleCapturePhoto,
+              onRemovePhoto: _handleRemovePhoto,
+              locale: locale,
+            ),
+            const SizedBox(height: 14),
+
+            // 2. Auto-Geotag Location Card (GPS Tagging)
+            _buildGeotagSection(locale),
+            const SizedBox(height: 18),
+
+            // 3. On-Device TFLite Category Suggestions
+            _buildCategorySelectionSection(locale),
+            const SizedBox(height: 18),
+
+            // 4. Sub-category & Condition Chips
+            _buildSubCategoryAndConditionSection(locale),
+            const SizedBox(height: 18),
+
+            // 5. Weight Entry & Scale Section
+            _buildWeightEntrySection(locale),
+            const SizedBox(height: 18),
+
+            // 6. Value Estimate Card
+            ValueEstimateCard(
+              estimatedPrice: _currentEstimatedValue,
+              minPrice: _currentMinPrice,
+              maxPrice: _currentMaxPrice,
+              weightKg: _currentWeightKg,
+              audioService: widget.audioService,
+              locale: locale,
+            ),
+            const SizedBox(height: 20),
+
+            // 7. Action Buttons: Add more items & Save Offline Lot
+            _buildActionButtons(locale),
+            const SizedBox(height: 20),
+          ],
+        ),
+      ),
+    );
+
+    if (!widget.showAppBar) {
+      return Container(color: AppTheme.backgroundLight, child: bodyContent);
+    }
+
     return Scaffold(
       appBar: AppBar(
         title: Text(
@@ -632,71 +772,22 @@ class _AddLotScreenState extends State<AddLotScreen> {
           const SizedBox(width: 12),
         ],
       ),
-      body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 12.0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // 1. Camera Photo Capture Section
-              CameraCaptureCard(
-                photos: _currentPhotos,
-                onCapturePhoto: _handleCapturePhoto,
-                onRemovePhoto: _handleRemovePhoto,
-                locale: locale,
-              ),
-              const SizedBox(height: 14),
-
-              // 2. Auto-Geotag Location Card (GPS Tagging)
-              _buildGeotagSection(locale),
-              const SizedBox(height: 18),
-
-              // 3. On-Device TFLite Category Suggestions
-              _buildCategorySelectionSection(locale),
-              const SizedBox(height: 18),
-
-              // 4. Sub-category & Condition Chips
-              _buildSubCategoryAndConditionSection(locale),
-              const SizedBox(height: 18),
-
-              // 5. Weight Entry & Scale Section
-              _buildWeightEntrySection(locale),
-              const SizedBox(height: 18),
-
-              // 6. Value Estimate Card
-              ValueEstimateCard(
-                estimatedPrice: _currentEstimatedValue,
-                minPrice: _currentMinPrice,
-                maxPrice: _currentMaxPrice,
-                weightKg: _currentWeightKg,
-                audioService: widget.audioService,
-                locale: locale,
-              ),
-              const SizedBox(height: 20),
-
-              // 7. Action Buttons: Add more items & Save Offline Lot
-              _buildActionButtons(locale),
-              const SizedBox(height: 20),
-            ],
-          ),
-        ),
-      ),
+      body: bodyContent,
     );
   }
 
   // ---------------------------------------------------------------------------
-  // Auto-Geotag Location Section
+  // Auto-Geotag Location Section (TC-A05)
   // ---------------------------------------------------------------------------
   Widget _buildGeotagSection(String locale) {
     final isMr = locale == 'mr';
     final isHi = locale == 'hi';
-    final latStr = _currentLocation != null
-        ? '${_currentLocation!.latitude.toStringAsFixed(4)}° N'
-        : '19.0760° N';
-    final lngStr = _currentLocation != null
-        ? '${_currentLocation!.longitude.toStringAsFixed(4)}° E'
-        : '72.8777° E';
-    final district = _currentLocation?.district ?? 'Mumbai';
+    final isResolved = _currentLocation != null &&
+        _currentLocation!.source != 'pending' &&
+        (_currentLocation!.latitude != 0.0 || _currentLocation!.longitude != 0.0);
+    final latStr = isResolved ? '${_currentLocation!.latitude.toStringAsFixed(4)}° N' : null;
+    final lngStr = isResolved ? '${_currentLocation!.longitude.toStringAsFixed(4)}° E' : null;
+    final district = isResolved ? _currentLocation!.displayPlace : 'Detecting GPS...';
     final isGpsLive = _currentLocation?.source == 'gps';
 
     return Container(
@@ -761,7 +852,9 @@ class _AddLotScreenState extends State<AddLotScreen> {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      '$latStr, $lngStr • $district',
+                      latStr != null && lngStr != null
+                          ? '$latStr, $lngStr • $district'
+                          : district,
                       style: const TextStyle(
                         fontFamily: 'monospace',
                         fontWeight: FontWeight.bold,

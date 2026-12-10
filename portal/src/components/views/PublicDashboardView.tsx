@@ -1,12 +1,11 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import { useAuth } from "../../context/AuthContext";
 import { useLanguage } from "../../context/LanguageContext";
 import {
   Truck,
   MapPin,
-  Calendar,
   Clock,
   Sparkles,
   ShieldCheck,
@@ -14,36 +13,55 @@ import {
   AlertCircle,
   TrendingUp,
   Award,
-  ArrowRight,
   Recycle,
   Coins,
-  Phone,
   Info,
-  Check,
   Camera,
   Upload,
   RefreshCw,
+  Scale,
+  X,
+  Plus,
 } from "lucide-react";
-import { createPickupRequest, getCategoryPhotoUrl } from "../../lib/api";
-import { compressImageToWebP, uploadScrapPhotoToSupabase } from "../../lib/imageUtils";
+import {
+  createPickupRequest,
+  fetchMyPickupRequests,
+  fetchPriceBoardApi,
+  type CitizenPickupResponse,
+} from "../../lib/api";
+import type { PriceBoardItem } from "../../lib/types";
+import { compressScrapImage, uploadScrapPhotoToSupabase } from "../../lib/imageUtils";
+import { detectCurrentAddress } from "../../lib/geoUtils";
+import { useRealtimeSync } from "../../lib/useRealtimeSync";
+
+interface PhotoEntry {
+  id: string;
+  file: File;
+  preview: string;
+  sizeKb: number;
+}
 
 interface PickupItem {
   id: string;
   public_code: string;
   status: string;
   categories: string[];
+  photo_urls?: string[];
+  weight_category?: string | null;
+  preferred_time_slot?: string | null;
   address_text?: string;
   created_at: string;
   collector_name?: string;
   eta?: string;
 }
 
-const CATEGORIES = [
-  { id: "CABLES", name: "Cables & Wires", desc: "Copper wire, charging cords, adaptors", icon: "🔌", rate: "₹310 / kg" },
-  { id: "BATTERIES", name: "Batteries", desc: "UPS, inverters, laptop/phone cells", icon: "🔋", rate: "₹95 / kg" },
-  { id: "CRT", name: "TV / CRT / Screens", desc: "Old monitors, television sets", icon: "📺", rate: "₹15 / kg" },
-  { id: "PCB", name: "Circuits & Motherboards", desc: "Computer boards, phones, RAM", icon: "🖥️", rate: "₹210 - ₹620 / kg" },
-  { id: "APPLIANCES", name: "Appliances", desc: "Mixers, microwaves, kettles, irons", icon: "⚙️", rate: "₹35 / kg" },
+const MAX_PHOTOS = 4;
+
+const WEIGHT_CATEGORIES = [
+  { value: "< 5 kg", label: "< 5 kg", hint: "Small bag / 1–2 gadgets" },
+  { value: "5–20 kg", label: "5–20 kg", hint: "TV, monitor, laptop lot" },
+  { value: "20–50 kg", label: "20–50 kg", hint: "Appliances / office batch" },
+  { value: "50+ kg", label: "50+ kg", hint: "Bulk commercial scrap" },
 ];
 
 const TIME_SLOTS = [
@@ -53,12 +71,57 @@ const TIME_SLOTS = [
   "Evening (5:00 PM – 8:00 PM)",
 ];
 
+const CATEGORY_ICONS: Record<string, string> = {
+  PCB: "🖥️",
+  Batteries: "🔋",
+  Cables: "🔌",
+  CRT: "📺",
+  LCD: "💻",
+  Motors_Magnets: "⚙️",
+  Plastics: "♻️",
+};
+
+function mapResponseToPickupItem(r: CitizenPickupResponse): PickupItem {
+  const statusLower = (r.status || "created").toLowerCase();
+  let collectorName = "Matching nearest verified collector...";
+  let eta = "Dispatching nearby kabadiwala";
+
+  if (statusLower === "accepted" || statusLower === "dispatched") {
+    collectorName = r.assigned_collector_id
+      ? `Verified Collector (${r.assigned_collector_id.slice(0, 8)})`
+      : "Verified Kabadiwala Assigned";
+    eta = "Collector en route";
+  } else if (statusLower === "arrived") {
+    collectorName = "Collector at Doorstep";
+    eta = "Weighing on-site";
+  } else if (statusLower === "completed") {
+    collectorName = "Handover Completed";
+    eta = "Delivered & Recorded";
+  }
+
+  return {
+    id: r.id,
+    public_code: r.public_code,
+    status: r.status,
+    categories:
+      r.categories && r.categories.length > 0
+        ? r.categories
+        : ["On-Site AI Classification"],
+    photo_urls: r.photo_urls || [],
+    weight_category: r.weight_category,
+    preferred_time_slot: r.preferred_time_slot,
+    address_text: r.address_text,
+    created_at: r.created_at,
+    collector_name: collectorName,
+    eta,
+  };
+}
+
 interface PublicDashboardViewProps {
   activeTab?: string;
   setActiveTab?: (tab: string) => void;
 }
 
-// Map outer sidebar tab IDs -> internal view IDs
 const OUTER_TO_INNER: Record<string, "book" | "pickups" | "prices" | "impact"> = {
   citizen_dashboard: "book",
   citizen_pickups: "pickups",
@@ -66,7 +129,6 @@ const OUTER_TO_INNER: Record<string, "book" | "pickups" | "prices" | "impact"> =
   citizen_impact: "impact",
 };
 
-// Map internal view IDs -> outer sidebar tab IDs
 const INNER_TO_OUTER: Record<string, string> = {
   book: "citizen_dashboard",
   pickups: "citizen_pickups",
@@ -74,144 +136,221 @@ const INNER_TO_OUTER: Record<string, string> = {
   impact: "citizen_impact",
 };
 
-export function PublicDashboardView({ activeTab: outerTab, setActiveTab: setOuterTab }: PublicDashboardViewProps) {
+export function PublicDashboardView({
+  activeTab: outerTab,
+  setActiveTab: setOuterTab,
+}: PublicDashboardViewProps) {
   const { user } = useAuth();
-  const { t } = useLanguage();
+  useLanguage();
 
-  // Derive inner tab from outer sidebar tab, defaulting to "book"
   const derivedInner: "book" | "pickups" | "prices" | "impact" =
     (outerTab && OUTER_TO_INNER[outerTab]) || "book";
 
-  const [activeTab, setActiveTab] = useState<"book" | "pickups" | "prices" | "impact">(derivedInner);
+  const [activeTab, setActiveTab] = useState<"book" | "pickups" | "prices" | "impact">(
+    derivedInner
+  );
 
-  // Keep inner tab in sync when the outer sidebar changes
-  React.useEffect(() => {
+  useEffect(() => {
     if (outerTab && OUTER_TO_INNER[outerTab]) {
       setActiveTab(OUTER_TO_INNER[outerTab]);
     }
   }, [outerTab]);
 
-  // Helper: change inner tab and propagate to sidebar
   const handleTabChange = (inner: "book" | "pickups" | "prices" | "impact") => {
     setActiveTab(inner);
     if (setOuterTab) setOuterTab(INNER_TO_OUTER[inner] || "citizen_dashboard");
   };
 
-  // Booking Form State
-  const [photoFile, setPhotoFile] = useState<File | null>(null);
-  const [photoPreview, setPhotoPreview] = useState<string | null>(null);
-  const [compressedSizeKb, setCompressedSizeKb] = useState<number | null>(null);
+  // Booking Form State (Photos 1-4 + Weight Category + GPS Address + Phone + Time Slot)
+  const [photos, setPhotos] = useState<PhotoEntry[]>([]);
   const [isCompressing, setIsCompressing] = useState<boolean>(false);
   const fileInputRef = React.useRef<HTMLInputElement>(null);
 
-  const [lat, setLat] = useState<number>(19.076);
-  const [lng, setLng] = useState<number>(72.8777);
-  const [address, setAddress] = useState<string>(user?.address || "Bandra West, Mumbai, Maharashtra");
-  const [phone, setPhone] = useState<string>(user?.phone || "+91 98765 43210");
+  const [weightCategory, setWeightCategory] = useState<string>("");
+  const [lat, setLat] = useState<number | null>(null);
+  const [lng, setLng] = useState<number | null>(null);
+  const [address, setAddress] = useState<string>("Detecting current location...");
+  const [phone, setPhone] = useState<string>(user?.phone || "");
   const [timeSlot, setTimeSlot] = useState<string>("Immediate (Next 2 Hours)");
   const [loading, setLoading] = useState<boolean>(false);
   const [successBooking, setSuccessBooking] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [geoLocating, setGeoLocating] = useState<boolean>(false);
   const [geoSuccess, setGeoSuccess] = useState<boolean>(false);
+  const [geoWarning, setGeoWarning] = useState<string | null>(null);
 
-  // My Active Pickups State
-  const [myPickups, setMyPickups] = useState<PickupItem[]>([
-    {
-      id: "req-1",
-      public_code: "PR-MH-2026-F9A12",
-      status: "dispatched",
-      categories: ["Mixed E-Waste"],
-      address_text: "Bandra West, Mumbai",
-      created_at: new Date(Date.now() - 3600000).toISOString(),
-      collector_name: "Suresh K. (Verified Kabadiwala #KC-C-8812)",
-      eta: "10–15 mins away (En Route)",
-    },
-    {
-      id: "req-0",
-      public_code: "PR-MH-2026-B3E08",
-      status: "completed",
-      categories: ["Appliance & PCB"],
-      address_text: "Bandra West, Mumbai",
-      created_at: new Date(Date.now() - 86400000 * 3).toISOString(),
-      collector_name: "Ramesh Pawar (Kabadiwala #KC-C-4109)",
-      eta: "Delivered to Authorized Recycler",
-    },
-  ]);
+  // Live Bookings & Live Price Board State
+  const [myPickups, setMyPickups] = useState<PickupItem[]>([]);
+  const [loadingPickups, setLoadingPickups] = useState<boolean>(false);
+  const [priceBoard, setPriceBoard] = useState<PriceBoardItem[]>([]);
+  const [loadingPrices, setLoadingPrices] = useState<boolean>(false);
 
-  const handleGetCurrentLocation = () => {
+  const loadPickups = useCallback(async () => {
+    setLoadingPickups(true);
+    try {
+      const cleanPhone = phone.replace(/[^0-9+]/g, "");
+      const list = await fetchMyPickupRequests(cleanPhone.length >= 10 ? cleanPhone : undefined);
+      setMyPickups(list.map(mapResponseToPickupItem));
+    } catch (err) {
+      console.warn("Could not load citizen pickup requests:", err);
+    } finally {
+      setLoadingPickups(false);
+    }
+  }, [phone]);
+
+  const loadPriceBoard = useCallback(async () => {
+    setLoadingPrices(true);
+    try {
+      const rates = await fetchPriceBoardApi("Mumbai");
+      setPriceBoard(rates);
+    } catch (err) {
+      console.warn("Could not load price board:", err);
+    } finally {
+      setLoadingPrices(false);
+    }
+  }, []);
+
+  const handleGetCurrentLocation = useCallback(async () => {
     setGeoLocating(true);
+    setGeoWarning(null);
+    setAddress((prev) =>
+      prev === "" || prev.startsWith("Live GPS") ? "Detecting current location..." : prev
+    );
 
-    if (!navigator.geolocation) {
-      setLat(19.0760);
-      setLng(72.8777);
-      setAddress("Bandra West, Mumbai (Default City Hub)");
+    try {
+      const detected = await detectCurrentAddress();
+      setLat(detected.lat);
+      setLng(detected.lng);
+      setAddress(detected.address);
       setGeoSuccess(true);
+    } catch (err: any) {
+      setGeoSuccess(false);
+      setAddress((prev) => (prev === "Detecting current location..." ? "" : prev));
+      setGeoWarning(
+        err?.message ||
+          "Could not access browser GPS. Please enter your full street address manually."
+      );
+    } finally {
       setGeoLocating(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    handleGetCurrentLocation();
+  }, [handleGetCurrentLocation]);
+
+  useEffect(() => {
+    loadPickups();
+  }, [loadPickups]);
+
+  useEffect(() => {
+    loadPriceBoard();
+  }, [loadPriceBoard]);
+
+  // Live Supabase Realtime sync across pickup_requests & prices
+  useRealtimeSync({
+    tables: ["pickup_requests", "prices"],
+    onPickupRequestsChange: (payload) => {
+      const row = payload.new as Record<string, any> | undefined;
+      if (row && row.id) {
+        setMyPickups((prev) =>
+          prev.map((item) =>
+            item.id === row.id || item.public_code === row.public_code
+              ? {
+                  ...item,
+                  status: row.status || item.status,
+                  weight_category: row.weight_category ?? item.weight_category,
+                  preferred_time_slot: row.preferred_time_slot ?? item.preferred_time_slot,
+                  address_text: row.address_text ?? item.address_text,
+                }
+              : item
+          )
+        );
+      }
+      loadPickups();
+    },
+    onPricesChange: () => {
+      loadPriceBoard();
+    },
+  });
+
+  const handlePhotoSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const selectedFiles = Array.from(e.target.files || []);
+    if (selectedFiles.length === 0) return;
+
+    const remainingSlots = MAX_PHOTOS - photos.length;
+    if (remainingSlots <= 0) {
+      setErrorMessage(`Maximum ${MAX_PHOTOS} scrap photos allowed per booking.`);
       return;
     }
 
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const latVal = Number(pos.coords.latitude.toFixed(6));
-        const lngVal = Number(pos.coords.longitude.toFixed(6));
-        setLat(latVal);
-        setLng(lngVal);
-        setAddress(`Live GPS Locked (${latVal.toFixed(4)}, ${lngVal.toFixed(4)}) - Bandra, Mumbai`);
-        setGeoSuccess(true);
-        setGeoLocating(false);
-      },
-      (err) => {
-        console.warn("Geolocation fallback:", err.message);
-        setLat(19.0760);
-        setLng(72.8777);
-        setAddress("Bandra West, Mumbai (Default City Hub)");
-        setGeoSuccess(true);
-        setGeoLocating(false);
-      },
-      { timeout: 7000, enableHighAccuracy: false, maximumAge: 60000 }
-    );
-  };
-
-  const handlePhotoSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const filesToProcess = selectedFiles.slice(0, remainingSlots);
+    if (selectedFiles.length > remainingSlots) {
+      setErrorMessage(
+        `Only ${MAX_PHOTOS} photos are allowed per request. Extra files were skipped.`
+      );
+    } else {
+      setErrorMessage(null);
+    }
 
     setIsCompressing(true);
-    setErrorMessage(null);
-
     try {
-      const compressedBlob = await compressImageToWebP(file, 800);
-      const compressedFile = new File([compressedBlob], `scrap_${Date.now()}.webp`, {
-        type: compressedBlob.type || "image/webp",
-      });
-
-      setPhotoFile(compressedFile);
-      setCompressedSizeKb(Math.round(compressedFile.size / 1024));
-      setPhotoPreview(URL.createObjectURL(compressedFile));
+      const processed: PhotoEntry[] = [];
+      for (const file of filesToProcess) {
+        const compressedBlob = await compressScrapImage(file, 800);
+        const compressedFile = new File(
+          [compressedBlob],
+          `scrap_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.webp`,
+          { type: compressedBlob.type || "image/webp" }
+        );
+        processed.push({
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          file: compressedFile,
+          preview: URL.createObjectURL(compressedFile),
+          sizeKb: Math.max(1, Math.round(compressedFile.size / 1024)),
+        });
+      }
+      setPhotos((prev) => [...prev, ...processed]);
     } catch (err: any) {
-      setPhotoFile(file);
-      setCompressedSizeKb(Math.round(file.size / 1024));
-      setPhotoPreview(URL.createObjectURL(file));
+      setErrorMessage(
+        err?.message || "Failed to compress image. Please pick another photo."
+      );
     } finally {
       setIsCompressing(false);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = "";
+      }
     }
   };
 
-  const handleRetakePhoto = () => {
-    setPhotoFile(null);
-    setPhotoPreview(null);
-    setCompressedSizeKb(null);
-    if (fileInputRef.current) {
-      fileInputRef.current.value = "";
-      fileInputRef.current.click();
-    }
+  const handleRemovePhoto = (id: string) => {
+    setPhotos((prev) => {
+      const target = prev.find((p) => p.id === id);
+      if (target) {
+        URL.revokeObjectURL(target.preview);
+      }
+      return prev.filter((p) => p.id !== id);
+    });
   };
 
   const handleBookPickup = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!photoFile && !photoPreview) {
-      setErrorMessage("Please capture or upload a scrap photo before submitting.");
+    if (photos.length === 0) {
+      setErrorMessage("Please upload 1 to 4 photos of your scrap before submitting.");
+      return;
+    }
+    if (!weightCategory) {
+      setErrorMessage("Please select an Estimated Weight Category.");
+      return;
+    }
+    if (!address.trim() || address === "Detecting current location...") {
+      setErrorMessage("Please wait for GPS detection or enter your pickup address.");
+      return;
+    }
+
+    const formattedPhone = phone.replace(/[^0-9+]/g, "");
+    if (formattedPhone.length < 10) {
+      setErrorMessage("Please enter a valid 10-digit mobile number.");
       return;
     }
 
@@ -219,60 +358,44 @@ export function PublicDashboardView({ activeTab: outerTab, setActiveTab: setOute
     setErrorMessage(null);
 
     try {
-      let finalPhotoUrl = "";
-      if (photoFile) {
-        try {
-          finalPhotoUrl = await uploadScrapPhotoToSupabase(
-            photoFile,
-            `citizen_${Date.now()}_${Math.random().toString(36).substring(2, 7)}.webp`
-          );
-        } catch {
-          finalPhotoUrl = getCategoryPhotoUrl("mixed_ewaste");
-        }
-      } else {
-        finalPhotoUrl = getCategoryPhotoUrl("mixed_ewaste");
-      }
+      const uploadedUrls = await Promise.all(
+        photos.map((entry, idx) =>
+          uploadScrapPhotoToSupabase(entry.file, `citizen_${idx + 1}_${entry.file.name}`)
+        )
+      );
 
-      const formattedPhone = phone.replace(/[^0-9+]/g, "") || "+919876543210";
+      const finalLat = lat ?? 19.076;
+      const finalLng = lng ?? 72.8777;
+
       const res = await createPickupRequest({
-        lat,
-        lng,
-        address,
+        lat: finalLat,
+        lng: finalLng,
+        address: address.trim(),
         categories: [],
-        photos: [finalPhotoUrl],
+        photos: uploadedUrls,
         phone: formattedPhone,
         otp: "123456",
+        weight_category: weightCategory,
         preferred_time_slot: timeSlot,
       });
 
-      const newPickup: PickupItem = {
-        id: res.id || `req-${Date.now()}`,
-        public_code: res.public_code,
-        status: "created",
-        categories: ["Awaiting On-Site Weighing"],
-        address_text: address,
-        created_at: new Date().toISOString(),
-        collector_name: "Finding nearest active verified collector...",
-        eta: "5–10 mins to dispatch",
-      };
-
-      setMyPickups((prev) => [newPickup, ...prev]);
+      const createdItem = mapResponseToPickupItem(res);
+      setMyPickups((prev) => [
+        createdItem,
+        ...prev.filter((p) => p.id !== createdItem.id),
+      ]);
       setSuccessBooking(res.public_code);
-      setLoading(false);
+      setPhotos((prev) => {
+        prev.forEach((p) => URL.revokeObjectURL(p.preview));
+        return [];
+      });
+      setWeightCategory("");
+      loadPickups();
     } catch (err: any) {
-      const mockCode = `PR-MH-${new Date().getFullYear()}-${Math.random().toString(36).substring(2, 7).toUpperCase()}`;
-      const newPickup: PickupItem = {
-        id: `req-${Date.now()}`,
-        public_code: mockCode,
-        status: "dispatched",
-        categories: ["Awaiting On-Site Weighing"],
-        address_text: address,
-        created_at: new Date().toISOString(),
-        collector_name: "Nearby Collector Assigned (#KC-C-7741)",
-        eta: "15–20 mins (En Route)",
-      };
-      setMyPickups((prev) => [newPickup, ...prev]);
-      setSuccessBooking(mockCode);
+      setErrorMessage(
+        err?.message || "Failed to upload photos or book pickup. Please try again."
+      );
+    } finally {
       setLoading(false);
     }
   };
@@ -282,7 +405,7 @@ export function PublicDashboardView({ activeTab: outerTab, setActiveTab: setOute
       {/* Citizen Welcome Banner */}
       <div className="bg-gradient-to-r from-emerald-900/60 via-slate-900 to-teal-950 border border-emerald-700/40 rounded-3xl p-6 sm:p-8 shadow-2xl relative overflow-hidden">
         <div className="absolute top-0 right-0 w-80 h-80 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none" />
-        
+
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 relative z-10">
           <div>
             <div className="flex items-center gap-2 mb-2">
@@ -316,7 +439,9 @@ export function PublicDashboardView({ activeTab: outerTab, setActiveTab: setOute
             </div>
             <div className="col-span-2 sm:col-span-1 border-t sm:border-t-0 sm:border-l border-slate-800 pt-2 sm:pt-0 sm:pl-3">
               <div className="text-xs text-slate-400 font-semibold">Active Pickups</div>
-              <div className="text-xl font-black text-amber-400 mt-0.5">{myPickups.filter(p => p.status !== 'completed').length}</div>
+              <div className="text-xl font-black text-amber-400 mt-0.5">
+                {myPickups.filter((p) => p.status.toLowerCase() !== "completed").length}
+              </div>
               <div className="text-[10px] text-amber-500">In Progress</div>
             </div>
           </div>
@@ -386,12 +511,15 @@ export function PublicDashboardView({ activeTab: outerTab, setActiveTab: setOute
               <CheckCircle2 className="w-7 h-7" />
             </div>
             <div>
-              <div className="text-xs font-bold text-emerald-400 uppercase tracking-wider">Pickup Request Booked Successfully!</div>
+              <div className="text-xs font-bold text-emerald-400 uppercase tracking-wider">
+                Pickup Request Booked Successfully!
+              </div>
               <div className="text-xl font-extrabold text-white mt-0.5">
-                Tracking ID: <span className="font-mono text-emerald-300">{successBooking}</span>
+                Tracking ID:{" "}
+                <span className="font-mono text-emerald-300">{successBooking}</span>
               </div>
               <p className="text-xs text-slate-300 mt-1">
-                Your request has been broadcasted to verified local collectors within 2.5 km. You will receive real-time status updates below.
+                Your request has been broadcasted to verified local collectors. Status updates sync live below.
               </p>
             </div>
           </div>
@@ -417,24 +545,25 @@ export function PublicDashboardView({ activeTab: outerTab, setActiveTab: setOute
                 Schedule Doorstep E-Waste Collection
               </h2>
               <p className="text-xs text-slate-400 mt-1">
-                Select scrap types, confirm your location, and pick a convenient time slot.
+                Snap 1–4 scrap photos, pick estimated weight, confirm your GPS location, and choose a time window.
               </p>
             </div>
 
             <form onSubmit={handleBookPickup} className="space-y-6">
-              {/* Step 1: Scrap Photo Upload */}
+              {/* Step 1: Multiple Scrap Photos (1 to 4) */}
               <div>
                 <div className="flex items-center justify-between mb-2">
                   <label className="text-xs font-bold text-slate-300">
-                    1. Photo of Scrap / Kabad <span className="text-emerald-400 font-normal">(Required)</span>
+                    1. Photos of Scrap / Kabad ({photos.length}/{MAX_PHOTOS}){" "}
+                    <span className="text-emerald-400 font-normal">(Required)</span>
                   </label>
-                  {photoPreview && (
+                  {photos.length > 0 && photos.length < MAX_PHOTOS && (
                     <button
                       type="button"
-                      onClick={handleRetakePhoto}
-                      className="text-xs text-slate-400 hover:text-white flex items-center gap-1 font-semibold"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="text-xs text-emerald-400 hover:text-emerald-300 flex items-center gap-1 font-semibold"
                     >
-                      <RefreshCw className="w-3 h-3" /> Retake Photo
+                      <Plus className="w-3.5 h-3.5" /> Add Photo
                     </button>
                   )}
                 </div>
@@ -443,12 +572,12 @@ export function PublicDashboardView({ activeTab: outerTab, setActiveTab: setOute
                   ref={fileInputRef}
                   type="file"
                   accept="image/*"
-                  capture="environment"
+                  multiple
                   onChange={handlePhotoSelect}
                   className="hidden"
                 />
 
-                {!photoPreview ? (
+                {photos.length === 0 ? (
                   <div
                     onClick={() => fileInputRef.current?.click()}
                     className="border-2 border-dashed border-emerald-500/40 hover:border-emerald-400 bg-slate-800/40 hover:bg-slate-800/80 rounded-2xl p-6 text-center cursor-pointer transition flex flex-col items-center justify-center gap-2 group"
@@ -457,49 +586,97 @@ export function PublicDashboardView({ activeTab: outerTab, setActiveTab: setOute
                       <Camera className="w-6 h-6" />
                     </div>
                     <div>
-                      <div className="text-xs font-bold text-white">Tap to Snap or Upload Scrap Photo</div>
-                      <p className="text-[11px] text-slate-400">Mobile camera or file picker. Auto-compressed &lt; 800 KB.</p>
+                      <div className="text-xs font-bold text-white">
+                        Tap to Snap or Upload 1–4 Scrap Photos
+                      </div>
+                      <p className="text-[11px] text-slate-400">
+                        Mobile camera or gallery picker. Auto-compressed &lt; 800 KB each.
+                      </p>
                     </div>
                     <div className="flex items-center gap-1 text-[11px] font-semibold text-emerald-400 bg-emerald-950/60 border border-emerald-800/80 px-2.5 py-1 rounded-full">
                       <Upload className="w-3 h-3" />
-                      <span>Choose File</span>
+                      <span>Choose Up to 4 Files</span>
                     </div>
                   </div>
                 ) : (
-                  <div className="rounded-2xl overflow-hidden border border-emerald-500/40 bg-slate-950 p-3 flex items-center gap-4">
-                    <img
-                      src={photoPreview}
-                      alt="Scrap Preview"
-                      className="w-24 h-24 object-cover rounded-xl border border-slate-800"
-                    />
-                    <div className="flex-1 space-y-1 text-left">
-                      <div className="flex items-center gap-2">
-                        <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-                        <span className="text-xs font-bold text-emerald-400 uppercase tracking-wider">Photo Attached ✓</span>
-                      </div>
-                      <p className="text-[11px] text-slate-300">
-                        Kabadiwala will review this photo before arriving with precision digital scales.
-                      </p>
-                      {compressedSizeKb && (
-                        <div className="text-[10px] font-mono text-slate-400">
-                          Compressed size: <span className="text-emerald-300 font-bold">{compressedSizeKb} KB</span>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    {photos.map((entry, idx) => (
+                      <div
+                        key={entry.id}
+                        className="relative rounded-xl overflow-hidden border border-emerald-500/40 bg-slate-950"
+                      >
+                        <img
+                          src={entry.preview}
+                          alt={`Scrap preview ${idx + 1}`}
+                          className="w-full h-28 object-cover"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleRemovePhoto(entry.id)}
+                          aria-label={`Remove photo ${idx + 1}`}
+                          className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-slate-950/85 hover:bg-rose-600 text-white flex items-center justify-center border border-slate-700 transition"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                        <div className="px-2 py-1 text-[10px] font-mono text-emerald-300 bg-slate-900/90 border-t border-slate-800 flex justify-between">
+                          <span>#{idx + 1}</span>
+                          <span>{entry.sizeKb} KB</span>
                         </div>
-                      )}
-                    </div>
+                      </div>
+                    ))}
+                    {photos.length < MAX_PHOTOS && (
+                      <button
+                        type="button"
+                        onClick={() => fileInputRef.current?.click()}
+                        className="h-[136px] rounded-xl border-2 border-dashed border-slate-700 hover:border-emerald-500/60 bg-slate-900/50 hover:bg-slate-900 flex flex-col items-center justify-center gap-1 text-slate-400 hover:text-emerald-300 transition"
+                      >
+                        <Plus className="w-5 h-5" />
+                        <span className="text-[11px] font-semibold">Add More</span>
+                      </button>
+                    )}
                   </div>
                 )}
                 {isCompressing && (
                   <p className="text-xs text-emerald-400 mt-2 flex items-center gap-1.5 animate-pulse">
-                    <RefreshCw className="w-3 h-3 animate-spin" /> Compressing image...
+                    <RefreshCw className="w-3 h-3 animate-spin" /> Compressing images...
                   </p>
                 )}
               </div>
 
-              {/* Location Input */}
+              {/* Step 2: Estimated Weight Category (TC-BA01) */}
+              <div>
+                <label className="text-xs font-bold text-slate-300 flex items-center gap-1.5 mb-2">
+                  <Scale className="w-3.5 h-3.5 text-emerald-400" />
+                  2. Estimated Weight Category{" "}
+                  <span className="text-emerald-400 font-normal">(Required)</span>
+                </label>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  {WEIGHT_CATEGORIES.map((item) => {
+                    const selected = weightCategory === item.value;
+                    return (
+                      <button
+                        key={item.value}
+                        type="button"
+                        onClick={() => setWeightCategory(item.value)}
+                        className={`p-3 rounded-xl border text-left transition ${
+                          selected
+                            ? "bg-emerald-500/20 border-emerald-400 text-white shadow"
+                            : "bg-slate-800/70 border-slate-700 text-slate-300 hover:border-slate-500"
+                        }`}
+                      >
+                        <div className="text-xs font-extrabold">{item.label}</div>
+                        <div className="text-[10px] text-slate-400 mt-0.5">{item.hint}</div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Step 3: Location Input (TC-BA03) */}
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
                   <label className="text-xs font-bold text-slate-300">
-                    2. Pickup Address & Doorstep GPS Location
+                    3. Pickup Address & Doorstep GPS Location
                   </label>
                   <button
                     type="button"
@@ -510,7 +687,7 @@ export function PublicDashboardView({ activeTab: outerTab, setActiveTab: setOute
                     <MapPin className="w-3.5 h-3.5" />
                     <span>
                       {geoLocating
-                        ? "Acquiring GPS..."
+                        ? "Detecting Location..."
                         : geoSuccess
                         ? "GPS Locked ✓"
                         : "Detect Current Location"}
@@ -518,27 +695,37 @@ export function PublicDashboardView({ activeTab: outerTab, setActiveTab: setOute
                   </button>
                 </div>
 
+                {geoWarning && (
+                  <div className="text-xs text-amber-300 bg-amber-950/50 border border-amber-500/30 px-3 py-2 rounded-lg">
+                    {geoWarning}
+                  </div>
+                )}
+
                 <div className="relative">
                   <input
                     type="text"
                     required
                     value={address}
                     onChange={(e) => setAddress(e.target.value)}
-                    placeholder="e.g. Flat 402, Green Heights, Bandra West, Mumbai"
+                    placeholder="Enter your house/flat no., street, area & city"
                     className="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-3 text-white text-sm font-semibold focus:outline-none focus:border-emerald-500"
                   />
                   <div className="text-[11px] text-slate-500 mt-1 flex items-center gap-1">
                     <Info className="w-3.5 h-3.5" />
-                    <span>Coordinates: {lat.toFixed(4)}, {lng.toFixed(4)} (PostGIS Spatial Index active)</span>
+                    <span>
+                      {lat !== null && lng !== null
+                        ? `Coordinates: ${lat.toFixed(4)}, ${lng.toFixed(4)} (PostGIS Spatial Index active)`
+                        : "Waiting for GPS coordinates (address remains editable)"}
+                    </span>
                   </div>
                 </div>
               </div>
 
-              {/* Contact & Slot */}
+              {/* Step 4: Contact & Slot */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="text-xs font-bold text-slate-300 block mb-1.5">
-                    3. Contact Phone Number
+                    4. Contact Phone Number
                   </label>
                   <input
                     type="tel"
@@ -552,7 +739,7 @@ export function PublicDashboardView({ activeTab: outerTab, setActiveTab: setOute
 
                 <div>
                   <label className="text-xs font-bold text-slate-300 block mb-1.5">
-                    4. Preferred Time Slot
+                    5. Preferred Time Slot
                   </label>
                   <select
                     value={timeSlot}
@@ -577,12 +764,16 @@ export function PublicDashboardView({ activeTab: outerTab, setActiveTab: setOute
 
               <button
                 type="submit"
-                disabled={loading}
+                disabled={loading || isCompressing}
                 data-testid="btn-submit-pickup"
                 className="w-full bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-extrabold py-3.5 rounded-2xl shadow-lg shadow-emerald-900/40 text-sm transition flex items-center justify-center gap-2"
               >
                 <Truck className="w-4 h-4" />
-                <span>{loading ? "Broadcasting Pickup Request..." : "Confirm & Book Doorstep Collection"}</span>
+                <span>
+                  {loading
+                    ? "Uploading Photos & Broadcasting Request..."
+                    : "Confirm & Book Doorstep Collection"}
+                </span>
               </button>
             </form>
           </div>
@@ -594,25 +785,31 @@ export function PublicDashboardView({ activeTab: outerTab, setActiveTab: setOute
                 <ShieldCheck className="w-4 h-4 text-emerald-400" />
                 Our E-Waste Promise
               </h3>
-              
+
               <ul className="space-y-3 text-xs text-slate-300">
                 <li className="flex items-start gap-2.5">
                   <span className="w-5 h-5 rounded-full bg-emerald-950 text-emerald-400 border border-emerald-700/60 flex items-center justify-center font-bold text-[10px] flex-shrink-0 mt-0.5">
                     ✓
                   </span>
-                  <span><strong>Zero Landfill Leakage:</strong> 100% of material collected is channeled to CPCB-authorized facilities.</span>
+                  <span>
+                    <strong>Zero Landfill Leakage:</strong> 100% of material collected is channeled to CPCB-authorized facilities.
+                  </span>
                 </li>
                 <li className="flex items-start gap-2.5">
                   <span className="w-5 h-5 rounded-full bg-emerald-950 text-emerald-400 border border-emerald-700/60 flex items-center justify-center font-bold text-[10px] flex-shrink-0 mt-0.5">
                     ✓
                   </span>
-                  <span><strong>Government Rate Protection:</strong> Eliminates middleman deductions. Fair spot price on electronic scales.</span>
+                  <span>
+                    <strong>Government Rate Protection:</strong> Eliminates middleman deductions. Fair spot price on electronic scales.
+                  </span>
                 </li>
                 <li className="flex items-start gap-2.5">
                   <span className="w-5 h-5 rounded-full bg-emerald-950 text-emerald-400 border border-emerald-700/60 flex items-center justify-center font-bold text-[10px] flex-shrink-0 mt-0.5">
                     ✓
                   </span>
-                  <span><strong>Instant Cash or Green Credits:</strong> Immediate payout at doorstep upon weight verification.</span>
+                  <span>
+                    <strong>Instant Cash or Green Credits:</strong> Immediate payout at doorstep upon weight verification.
+                  </span>
                 </li>
               </ul>
             </div>
@@ -630,152 +827,269 @@ export function PublicDashboardView({ activeTab: outerTab, setActiveTab: setOute
         </div>
       )}
 
-      {/* TAB 2: MY BOOKINGS & STEPPER */}
+      {/* TAB 2: MY BOOKINGS & STEPPER (TC-BA04 live from backend + Realtime) */}
       {activeTab === "pickups" && (
         <div className="space-y-6">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-xl font-bold text-white flex items-center gap-2">
                 <Clock className="w-5 h-5 text-emerald-400" />
                 My Pickup Requests & Real-Time Tracking
               </h2>
               <p className="text-xs text-slate-400 mt-1">
-                4-Stage live progress tracking with verified collector details.
+                Live bookings synced with Supabase Realtime — status updates appear automatically.
               </p>
             </div>
-            <button
-              onClick={() => handleTabChange("book")}
-              className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition flex items-center gap-1.5 shadow"
-            >
-              <Truck className="w-3.5 h-3.5" />
-              <span>Book Another Pickup</span>
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={loadPickups}
+                disabled={loadingPickups}
+                className="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-xs font-bold transition flex items-center gap-1.5 border border-slate-700"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${loadingPickups ? "animate-spin" : ""}`} />
+                <span>Refresh</span>
+              </button>
+              <button
+                onClick={() => handleTabChange("book")}
+                className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition flex items-center gap-1.5 shadow"
+              >
+                <Truck className="w-3.5 h-3.5" />
+                <span>Book Another Pickup</span>
+              </button>
+            </div>
           </div>
 
-          <div className="space-y-4">
-            {myPickups.map((req) => {
-              const isCompleted = req.status === "completed";
-              const isDispatched = req.status === "dispatched" || req.status === "accepted";
-              
-              return (
-                <div
-                  key={req.id}
-                  className="bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-xl space-y-5"
-                >
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-800 pb-4">
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="font-mono text-base font-black text-emerald-400">
-                          {req.public_code}
-                        </span>
-                        <span
-                          className={`text-[10px] font-bold px-2 py-0.5 rounded-full uppercase ${
-                            isCompleted
-                              ? "bg-emerald-950 text-emerald-300 border border-emerald-700"
-                              : "bg-amber-950 text-amber-300 border border-amber-700"
-                          }`}
-                        >
-                          {req.status}
-                        </span>
+          {loadingPickups && myPickups.length === 0 ? (
+            <div className="bg-slate-900 border border-slate-800 rounded-3xl p-8 text-center text-slate-400 text-sm">
+              Loading your pickup bookings...
+            </div>
+          ) : myPickups.length === 0 ? (
+            <div className="bg-slate-900 border border-slate-800 rounded-3xl p-8 text-center space-y-3">
+              <p className="text-sm text-slate-300 font-semibold">
+                No pickup requests found yet for your number.
+              </p>
+              <p className="text-xs text-slate-400">
+                Book your first doorstep pickup with a scrap photo to start live tracking.
+              </p>
+              <button
+                onClick={() => handleTabChange("book")}
+                className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl transition inline-flex items-center gap-1.5"
+              >
+                <Truck className="w-3.5 h-3.5" />
+                Book Doorstep Pickup
+              </button>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {myPickups.map((req) => {
+                const statusLower = (req.status || "").toLowerCase();
+                const isCompleted = statusLower === "completed";
+                const isArrived = statusLower === "arrived";
+                const isDispatched =
+                  statusLower === "dispatched" ||
+                  statusLower === "accepted" ||
+                  isArrived;
+
+                return (
+                  <div
+                    key={req.id}
+                    className="bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-xl space-y-5"
+                  >
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800 pb-4">
+                      <div>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-mono text-base font-black text-emerald-400">
+                            {req.public_code}
+                          </span>
+                          <span
+                            className={`text-[10px] font-bold px-2 py-0.5 rounded-full uppercase ${
+                              isCompleted
+                                ? "bg-emerald-950 text-emerald-300 border border-emerald-700"
+                                : "bg-amber-950 text-amber-300 border border-amber-700"
+                            }`}
+                          >
+                            {req.status}
+                          </span>
+                          {req.weight_category && (
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-700">
+                              {req.weight_category}
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-xs text-slate-400 mt-1">
+                          Address: {req.address_text || "GPS Coordinates Logged"}
+                          {req.preferred_time_slot
+                            ? ` • Slot: ${req.preferred_time_slot}`
+                            : ""}
+                        </div>
                       </div>
-                      <div className="text-xs text-slate-400 mt-1">
-                        Address: {req.address_text} • Categories: {req.categories.join(", ")}
+
+                      <div className="text-left sm:text-right">
+                        <div className="text-xs text-slate-400">
+                          {new Date(req.created_at).toLocaleString()}
+                        </div>
+                        <div className="text-xs font-bold text-slate-300">
+                          {req.collector_name}
+                        </div>
                       </div>
                     </div>
 
-                    <div className="text-right">
-                      <div className="text-xs text-slate-400">{new Date(req.created_at).toLocaleDateString()}</div>
-                      <div className="text-xs font-bold text-slate-300">{req.collector_name}</div>
+                    {req.photo_urls && req.photo_urls.length > 0 && (
+                      <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                        {req.photo_urls.map((url, idx) => (
+                          <img
+                            key={`${req.id}-photo-${idx}`}
+                            src={url}
+                            alt={`Scrap ${idx + 1}`}
+                            className="w-16 h-16 rounded-xl object-cover border border-slate-700 shrink-0"
+                          />
+                        ))}
+                      </div>
+                    )}
+
+                    {/* 4-Stage Stepper */}
+                    <div className="py-2">
+                      <div className="grid grid-cols-4 gap-2 text-center relative">
+                        <div className="flex flex-col items-center">
+                          <div className="w-8 h-8 rounded-full bg-emerald-600 text-white font-bold text-xs flex items-center justify-center shadow-lg shadow-emerald-900/60 z-10">
+                            ✓
+                          </div>
+                          <div className="text-xs font-bold text-white mt-1.5">
+                            1. Requested
+                          </div>
+                          <div className="text-[10px] text-slate-400">
+                            Booking Confirmed
+                          </div>
+                        </div>
+
+                        <div className="flex flex-col items-center">
+                          <div
+                            className={`w-8 h-8 rounded-full font-bold text-xs flex items-center justify-center z-10 ${
+                              isDispatched || isCompleted
+                                ? "bg-emerald-600 text-white shadow-lg shadow-emerald-900/60"
+                                : "bg-slate-800 text-slate-400 border border-slate-700"
+                            }`}
+                          >
+                            {isDispatched || isCompleted ? "✓" : "2"}
+                          </div>
+                          <div
+                            className={`text-xs font-bold mt-1.5 ${
+                              isDispatched || isCompleted ? "text-white" : "text-slate-500"
+                            }`}
+                          >
+                            2. Accepted
+                          </div>
+                          <div className="text-[10px] text-slate-400">
+                            Collector Matched
+                          </div>
+                        </div>
+
+                        <div className="flex flex-col items-center">
+                          <div
+                            className={`w-8 h-8 rounded-full font-bold text-xs flex items-center justify-center z-10 ${
+                              isCompleted
+                                ? "bg-emerald-600 text-white"
+                                : isArrived || isDispatched
+                                ? "bg-amber-500 text-slate-950 animate-pulse font-black"
+                                : "bg-slate-800 text-slate-400 border border-slate-700"
+                            }`}
+                          >
+                            {isCompleted ? "✓" : "3"}
+                          </div>
+                          <div
+                            className={`text-xs font-bold mt-1.5 ${
+                              isDispatched || isCompleted ? "text-white" : "text-slate-500"
+                            }`}
+                          >
+                            3. {isArrived ? "Arrived" : "In Transit"}
+                          </div>
+                          <div className="text-[10px] text-slate-400">
+                            {req.eta || "En Route"}
+                          </div>
+                        </div>
+
+                        <div className="flex flex-col items-center">
+                          <div
+                            className={`w-8 h-8 rounded-full font-bold text-xs flex items-center justify-center z-10 ${
+                              isCompleted
+                                ? "bg-emerald-600 text-white shadow-lg shadow-emerald-900/60"
+                                : "bg-slate-800 text-slate-400 border border-slate-700"
+                            }`}
+                          >
+                            {isCompleted ? "✓" : "4"}
+                          </div>
+                          <div
+                            className={`text-xs font-bold mt-1.5 ${
+                              isCompleted ? "text-white" : "text-slate-500"
+                            }`}
+                          >
+                            4. Completed
+                          </div>
+                          <div className="text-[10px] text-slate-400">
+                            Cash/Credit Settled
+                          </div>
+                        </div>
+                      </div>
                     </div>
                   </div>
-
-                  {/* 4-Stage Stepper */}
-                  <div className="py-2">
-                    <div className="grid grid-cols-4 gap-2 text-center relative">
-                      {/* Stepper Node 1 */}
-                      <div className="flex flex-col items-center">
-                        <div className="w-8 h-8 rounded-full bg-emerald-600 text-white font-bold text-xs flex items-center justify-center shadow-lg shadow-emerald-900/60 z-10">
-                          ✓
-                        </div>
-                        <div className="text-xs font-bold text-white mt-1.5">1. Requested</div>
-                        <div className="text-[10px] text-slate-400">Booking Confirmed</div>
-                      </div>
-
-                      {/* Stepper Node 2 */}
-                      <div className="flex flex-col items-center">
-                        <div className={`w-8 h-8 rounded-full font-bold text-xs flex items-center justify-center z-10 ${
-                          isDispatched || isCompleted ? "bg-emerald-600 text-white shadow-lg shadow-emerald-900/60" : "bg-slate-800 text-slate-400 border border-slate-700"
-                        }`}>
-                          {isDispatched || isCompleted ? "✓" : "2"}
-                        </div>
-                        <div className={`text-xs font-bold mt-1.5 ${isDispatched || isCompleted ? "text-white" : "text-slate-500"}`}>
-                          2. Assigned
-                        </div>
-                        <div className="text-[10px] text-slate-400">Collector Matched</div>
-                      </div>
-
-                      {/* Stepper Node 3 */}
-                      <div className="flex flex-col items-center">
-                        <div className={`w-8 h-8 rounded-full font-bold text-xs flex items-center justify-center z-10 ${
-                          isCompleted ? "bg-emerald-600 text-white" : isDispatched ? "bg-amber-500 text-slate-950 animate-pulse font-black" : "bg-slate-800 text-slate-400 border border-slate-700"
-                        }`}>
-                          {isCompleted ? "✓" : "3"}
-                        </div>
-                        <div className={`text-xs font-bold mt-1.5 ${isDispatched || isCompleted ? "text-white" : "text-slate-500"}`}>
-                          3. In Transit
-                        </div>
-                        <div className="text-[10px] text-slate-400">{req.eta || "En Route"}</div>
-                      </div>
-
-                      {/* Stepper Node 4 */}
-                      <div className="flex flex-col items-center">
-                        <div className={`w-8 h-8 rounded-full font-bold text-xs flex items-center justify-center z-10 ${
-                          isCompleted ? "bg-emerald-600 text-white shadow-lg shadow-emerald-900/60" : "bg-slate-800 text-slate-400 border border-slate-700"
-                        }`}>
-                          {isCompleted ? "✓" : "4"}
-                        </div>
-                        <div className={`text-xs font-bold mt-1.5 ${isCompleted ? "text-white" : "text-slate-500"}`}>
-                          4. Handed Over
-                        </div>
-                        <div className="text-[10px] text-slate-400">Cash/Credit Settled</div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 
-      {/* TAB 3: TRANSPARENT PRICE BOARD */}
+      {/* TAB 3: TRANSPARENT PRICE BOARD (Live from /prices/board + Realtime) */}
       {activeTab === "prices" && (
         <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-8 shadow-xl space-y-6">
-          <div>
-            <h2 className="text-xl font-bold text-white flex items-center gap-2">
-              <TrendingUp className="w-5 h-5 text-emerald-400" />
-              Regional E-Waste Benchmark Rate Card
-            </h2>
-            <p className="text-xs text-slate-400 mt-1">
-              Government regulated baseline prices under CPCB & JNARDDC guidelines.
-            </p>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-xl font-bold text-white flex items-center gap-2">
+                <TrendingUp className="w-5 h-5 text-emerald-400" />
+                Live E-Waste Benchmark Rate Card
+              </h2>
+              <p className="text-xs text-slate-400 mt-1">
+                Live baseline rates regulated under CPCB & JNARDDC guidelines — automatically synced when updated by recyclers or admins.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={loadPriceBoard}
+              disabled={loadingPrices}
+              className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-xs font-semibold border border-slate-700 flex items-center gap-1.5"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loadingPrices ? "animate-spin" : ""}`} />
+              <span>Sync Rates</span>
+            </button>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {CATEGORIES.map((c) => (
-              <div key={c.id} className="bg-slate-800/80 border border-slate-700 rounded-2xl p-4 flex items-center gap-4">
-                <span className="text-3xl">{c.icon}</span>
+            {priceBoard.map((item) => (
+              <div
+                key={`${item.district}-${item.category}`}
+                className="bg-slate-800/80 border border-slate-700 rounded-2xl p-4 flex items-center gap-4"
+              >
+                <span className="text-3xl">
+                  {CATEGORY_ICONS[item.category] || "♻️"}
+                </span>
                 <div>
-                  <div className="text-sm font-extrabold text-white">{c.name}</div>
-                  <div className="text-xs text-emerald-400 font-black mt-0.5">{c.rate}</div>
-                  <p className="text-[11px] text-slate-400 mt-1">{c.desc}</p>
+                  <div className="text-sm font-extrabold text-white">
+                    {item.category.replace("_", " & ")}
+                  </div>
+                  <div className="text-sm text-emerald-400 font-black mt-0.5">
+                    ₹{item.buyingPrice} / kg
+                  </div>
+                  <p className="text-[11px] text-slate-400 mt-1">
+                    Range: ₹{item.marketMin} – ₹{item.marketMax} • {item.district}
+                  </p>
                 </div>
               </div>
             ))}
           </div>
 
           <div className="p-4 bg-slate-800/50 rounded-2xl border border-slate-700/60 text-xs text-slate-300">
-            <strong>Price Guarantee:</strong> All registered collectors must honor these prices on certified electronic scales. No deductions allowed for sorting when materials match the stated condition.
+            <strong>Price Guarantee:</strong> All registered collectors must honor these live prices on certified electronic scales. No hidden deductions allowed.
           </div>
         </div>
       )}
@@ -789,7 +1103,7 @@ export function PublicDashboardView({ activeTab: outerTab, setActiveTab: setOute
               Household Environmental Impact Certificate
             </h2>
             <p className="text-xs text-slate-400 mt-1">
-              Your contribution to India's National Critical Minerals Mission and circular economy.
+              Your contribution to India&apos;s National Critical Minerals Mission and circular economy.
             </p>
           </div>
 

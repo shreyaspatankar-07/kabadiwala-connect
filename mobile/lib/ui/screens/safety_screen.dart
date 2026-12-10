@@ -8,10 +8,12 @@ import 'safety_card_detail_screen.dart';
 /// Comic-style Safety Guidance Screen (Fourth Tab in Mobile Collector Shell).
 class SafetyScreen extends StatefulWidget {
   final String locale;
+  final bool showAppBar;
 
   const SafetyScreen({
     super.key,
     this.locale = 'mr',
+    this.showAppBar = true,
   });
 
   @override
@@ -112,31 +114,8 @@ class _SafetyScreenState extends State<SafetyScreen> {
       ('first_aid', isMr ? 'प्रथमोपचार' : (isHi ? 'प्राथमिक चिकित्सा' : 'First Aid')),
     ];
 
-    return Scaffold(
-      backgroundColor: AppTheme.backgroundLight,
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0,
-        title: Text(
-          isMr
-              ? 'सुरक्षा नियम व मार्गदर्शन'
-              : (isHi ? 'सुरक्षा नियम एवं मार्गदर्शन' : 'Safety Guidance'),
-          style: const TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.w900,
-            color: AppTheme.textHighContrast,
-          ),
-        ),
-        actions: [
-          SpeakerButton(
-            key: const Key('btn_safety_header_audio'),
-            onPressed: _playHeaderAudio,
-          ),
-          const SizedBox(width: 8),
-        ],
-      ),
-      body: Column(
-        children: [
+    final bodyContent = Column(
+      children: [
           // Category Filter Chips Carousel
           Container(
             color: Colors.white,
@@ -338,7 +317,36 @@ class _SafetyScreenState extends State<SafetyScreen> {
             ),
           ),
         ],
+      );
+
+    if (!widget.showAppBar) {
+      return Container(color: AppTheme.backgroundLight, child: bodyContent);
+    }
+
+    return Scaffold(
+      backgroundColor: AppTheme.backgroundLight,
+      appBar: AppBar(
+        backgroundColor: Colors.white,
+        elevation: 0,
+        title: Text(
+          isMr
+              ? 'सुरक्षा नियम व मार्गदर्शन'
+              : (isHi ? 'सुरक्षा नियम एवं मार्गदर्शन' : 'Safety Guidance'),
+          style: const TextStyle(
+            fontSize: 18,
+            fontWeight: FontWeight.w900,
+            color: AppTheme.textHighContrast,
+          ),
+        ),
+        actions: [
+          SpeakerButton(
+            key: const Key('btn_safety_header_audio'),
+            onPressed: _playHeaderAudio,
+          ),
+          const SizedBox(width: 8),
+        ],
       ),
+      body: bodyContent,
     );
   }
 }

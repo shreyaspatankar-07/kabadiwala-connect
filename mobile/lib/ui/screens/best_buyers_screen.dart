@@ -261,7 +261,7 @@ class _BestBuyersScreenState extends State<BestBuyersScreen> {
                             ? '★ क्रम #1 : सर्वोत्तम खरीदार'
                             : (locale == 'en'
                                 ? '★ Rank #1 : Best Choice'
-                                : '★ क्रमांक १ : सर्वोत्तम पर्याय'),
+                                : '★ क्रमांक १ : सर्वोत्तम पर्याय (Best Choice)'),
                         style: const TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.w900,

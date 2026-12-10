@@ -5,6 +5,7 @@ import 'package:drift/drift.dart' as drift;
 import 'package:flutter/material.dart';
 
 import '../../core/audio/audio_service.dart';
+import '../../core/auth/session_service.dart';
 import '../../core/haptics/haptic_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../../data/local_database.dart';
@@ -26,12 +27,14 @@ class PinLoginScreen extends StatefulWidget {
     required this.audioService,
     required this.profile,
     this.initialLocale,
+    this.onLocaleChanged,
   });
 
   final AppDatabase db;
   final AudioFeedbackService audioService;
   final CollectorProfileData profile;
   final String? initialLocale;
+  final ValueChanged<String>? onLocaleChanged;
 
   @override
   State<PinLoginScreen> createState() => _PinLoginScreenState();
@@ -70,14 +73,16 @@ class _PinLoginScreenState extends State<PinLoginScreen> {
       _errorMessage = null;
     });
     widget.audioService.setLocale(newLocale);
+    unawaited(SessionService.setPreferredLocale(newLocale));
+    widget.onLocaleChanged?.call(newLocale);
     _playLoginPrompt();
 
     // Persist language preference
-    widget.db.update(widget.db.collectorProfile)
-      ..where((p) => p.collectorId.equals(widget.profile.collectorId))
-      ..write(CollectorProfileCompanion(
-        preferredLanguage: drift.Value(newLocale),
-      ));
+    (widget.db.update(widget.db.collectorProfile)
+          ..where((p) => p.collectorId.equals(widget.profile.collectorId)))
+        .write(CollectorProfileCompanion(
+      preferredLanguage: drift.Value(newLocale),
+    ));
   }
 
   void _onDigitPressed(String digit) {
@@ -115,8 +120,37 @@ class _PinLoginScreenState extends State<PinLoginScreen> {
     final enteredHash = sha256.convert(utf8.encode(pin)).toString();
     final storedHash = widget.profile.quickPinHash;
 
-    // If stored hash matches or if bypass/default
-    final isMatch = storedHash == null || storedHash.isEmpty || storedHash == enteredHash;
+    bool isMatch = false;
+    bool noPinConfigured = false;
+    if (storedHash != null && storedHash.isNotEmpty) {
+      isMatch = storedHash == enteredHash;
+    } else {
+      // Fallback check against hardware-backed SessionService if profile hash wasn't loaded
+      final verifiedInSession = await SessionService.verifyPin(enteredHash);
+      if (verifiedInSession) {
+        isMatch = true;
+      } else {
+        // Check if any PIN exists at all; if none, never bypass — force PIN setup
+        final hasSession = await SessionService.isLoggedIn();
+        noPinConfigured = !hasSession;
+      }
+    }
+
+    if (noPinConfigured) {
+      await HapticService.errorAlert();
+      if (mounted) {
+        setState(() {
+          _isAuthenticating = false;
+          _enteredPin = '';
+          _errorMessage = _currentLocale == 'mr'
+              ? 'पिन सेट केलेला नाही. कृपया नवीन पिन सेट करा.'
+              : (_currentLocale == 'hi'
+                  ? 'पिन सेट नहीं है। कृपया नया पिन बनाएं।'
+                  : 'No PIN configured. Please set up your 4-digit PIN.');
+        });
+      }
+      return;
+    }
 
     if (isMatch) {
       await HapticService.heavyImpact();
@@ -134,6 +168,7 @@ class _PinLoginScreenState extends State<PinLoginScreen> {
               db: widget.db,
               audioService: widget.audioService,
               initialLocale: _currentLocale,
+              onLocaleChanged: widget.onLocaleChanged,
             ),
           ),
           (route) => false,

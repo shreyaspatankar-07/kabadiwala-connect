@@ -70,12 +70,34 @@ class OfflineHandoverService {
     return List.generate(6, (_) => _refCharset[r.nextInt(_refCharset.length)]).join();
   }
 
-  /// Deterministic HMAC-SHA256 signature over sorted JSON payload.
+  static const List<String> canonicalHmacKeys = [
+    'lot_id',
+    'handover_ref_no',
+    'weight_kg',
+    'gps_lat',
+    'gps_lng',
+    'timestamp',
+  ];
+
+  /// Deterministic HMAC-SHA256 signature over canonical sorted JSON payload.
+  /// Matches backend HandoverService.sign_payload exactly.
   static String signPayload(Map<String, dynamic> payload, String key) {
-    final clean = Map<String, dynamic>.from(payload)..remove('signature');
-    final sortedKeys = clean.keys.toList()..sort();
-    final sortedMap = {for (var k in sortedKeys) k: clean[k]};
-    final serialized = jsonEncode(sortedMap);
+    final canonical = <String, dynamic>{};
+    final sortedKeys = List<String>.from(canonicalHmacKeys)..sort();
+    for (final k in sortedKeys) {
+      if (!payload.containsKey(k) || payload[k] == null) continue;
+      final raw = payload[k];
+      if (k == 'weight_kg') {
+        final numVal = raw is num ? raw.toDouble() : double.tryParse(raw.toString()) ?? 0.0;
+        canonical[k] = (numVal * 100).round() / 100;
+      } else if (k == 'gps_lat' || k == 'gps_lng') {
+        final numVal = raw is num ? raw.toDouble() : double.tryParse(raw.toString()) ?? 0.0;
+        canonical[k] = (numVal * 1000000).round() / 1000000;
+      } else {
+        canonical[k] = raw.toString();
+      }
+    }
+    final serialized = jsonEncode(canonical);
 
     final hmacSha256 = Hmac(sha256, utf8.encode(key));
     final digest = hmacSha256.convert(utf8.encode(serialized));
@@ -198,6 +220,7 @@ class OfflineHandoverService {
       AppConfig.apiBaseUrl,
       ...AppConfig.candidateUrls,
     ];
+    final headers = await SessionService.getAuthHeaders();
     for (final base in urlsToTry.toSet()) {
       try {
         final body = jsonEncode({
@@ -213,7 +236,7 @@ class OfflineHandoverService {
         final response = await http
             .post(
               Uri.parse('$base/sync/push'),
-              headers: {'Content-Type': 'application/json'},
+              headers: headers,
               body: body,
             )
             .timeout(const Duration(seconds: 4));
@@ -225,7 +248,6 @@ class OfflineHandoverService {
         debugPrint('[OfflineHandoverService] Live push error on $base: $e');
       }
     }
-  }
   }
 
   /// Confirms handover offline by scanning QR or typing 6-char ref code.

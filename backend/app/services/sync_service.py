@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.schema import DownstreamStatus, SafetyContent, SyncActionStatus, SyncQueue, Traceability, Transaction, TransactionStatus
 from app.schemas.ledger import LedgerEntryCreate
 from app.schemas.lots import LotCreate, LotStatusUpdate
+from app.schemas.prices import PriceReportCreate
 from app.schemas.sync import (
     SafetyContentItem,
     SyncOperation,
@@ -66,6 +67,9 @@ class SyncService:
                 elif op.action == "record_handover":
                     lot_id = op.payload.get("lot_id")
                     ref_no = op.payload.get("handover_ref_no")
+                    gps_lat = float(op.payload.get("gps_lat", 19.0760))
+                    gps_lng = float(op.payload.get("gps_lng", 72.8777))
+                    wkt_pt = WKTElement(f"POINT({gps_lng} {gps_lat})", srid=4326)
                     if lot_id and ref_no:
                         trace_res = await db.execute(
                             select(Traceability).where(Traceability.lot_id == lot_id)
@@ -84,9 +88,9 @@ class SyncService:
                                 photo_hashes=op.payload.get("photo_hashes", []),
                                 weight_kg=float(op.payload.get("weight_kg", 0.0)),
                                 timestamp=now_utc,
-                                gps_lat=float(op.payload.get("gps_lat", 19.0760)),
-                                gps_lng=float(op.payload.get("gps_lng", 72.8777)),
-                                location=WKTElement(f"POINT({op.payload.get('gps_lng', 72.8777)} {op.payload.get('gps_lat', 19.0760)})", srid=4326),
+                                gps_lat=gps_lat,
+                                gps_lng=gps_lng,
+                                location=wkt_pt,
                                 handover_ref_no=ref_no,
                                 qr_payload=qr_payload_str,
                                 recycler_confirmation=False,
@@ -111,16 +115,56 @@ class SyncService:
                         elif op.payload.get("category"):
                             new_tx = Transaction(
                                 lot_id=lot_id,
-                                client_lot_id=lot_id,
                                 collector_id=collector_id or "KC-C-7821",
                                 category=op.payload["category"],
                                 weight_kg=float(op.payload.get("weight_kg", 5.0)),
                                 quoted_price=float(op.payload.get("quoted_price", 1550.0)),
                                 final_price=float(op.payload.get("quoted_price", 1550.0)),
+                                collection_location=wkt_pt,
                                 transaction_status=TransactionStatus.HANDOVER_PENDING,
                                 created_at=now_utc,
                             )
                             db.add(new_tx)
+
+                        db.add(
+                            SyncQueue(
+                                collector_id=collector_id,
+                                client_tx_id=op.client_tx_id,
+                                action=op.action,
+                                payload=op.payload,
+                                status=SyncActionStatus.COMPLETED,
+                                client_timestamp=_normalize_dt(op.client_timestamp) or now_utc,
+                                processed_at=now_utc,
+                            )
+                        )
+
+                elif op.action == "report_price":
+                    report_dto = PriceReportCreate(
+                        category=op.payload.get("category", "PCB"),
+                        sub_category=op.payload.get("sub_category"),
+                        district=op.payload.get("district", "Palghar"),
+                        city=op.payload.get("city"),
+                        latitude=op.payload.get("latitude", 19.6967),
+                        longitude=op.payload.get("longitude", 72.7699),
+                        offered_price=float(op.payload.get("offered_price", 0.0)),
+                        unit=op.payload.get("unit", "kg"),
+                        recycler_id=op.payload.get("recycler_id"),
+                        collector_id=collector_id,
+                        notes=op.payload.get("notes"),
+                    )
+                    await PricesService.report_price(report_dto, db)
+                    now_utc = datetime.now(UTC)
+                    db.add(
+                        SyncQueue(
+                            collector_id=collector_id,
+                            client_tx_id=op.client_tx_id,
+                            action=op.action,
+                            payload=op.payload,
+                            status=SyncActionStatus.COMPLETED,
+                            client_timestamp=_normalize_dt(op.client_timestamp) or now_utc,
+                            processed_at=now_utc,
+                        )
+                    )
 
                 processed_ids.append(op.client_tx_id)
 

@@ -15,6 +15,7 @@ router = APIRouter(prefix="/verify", tags=["Public Verification"])
 @router.get(
     "/{handover_ref_no}",
     response_model=HandoverVerificationResponse,
+    responses={404: {"description": "Handover reference not found"}},
     summary="Public verification of handover authenticity and cryptographic integrity",
 )
 async def verify_handover(

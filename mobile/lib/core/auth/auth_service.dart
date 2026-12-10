@@ -15,6 +15,7 @@ class AuthService {
   final FlutterSecureStorage _storage;
   static const String keyCollectorId = 'kc_secure_collector_id';
   static const String keyPinHash = 'kc_secure_pin_hash';
+  static const String keyAuthToken = 'kc_secure_auth_token';
   static const _uuid = Uuid();
 
   // In-memory cache for fast, zero-latency access across frames
@@ -111,7 +112,21 @@ class AuthService {
   /// Verify entered PIN hash against hardware secure storage
   Future<bool> verifyPin(String enteredHash) async {
     final stored = await _safeRead(keyPinHash);
-    return stored != null && stored == enteredHash;
+    return stored != null && stored.isNotEmpty && stored == enteredHash;
+  }
+
+  /// Save JWT access token securely
+  Future<void> saveAuthToken(String token) async {
+    await _safeWrite(keyAuthToken, token);
+  }
+
+  /// Retrieve stored JWT access token
+  Future<String?> getAuthToken() async {
+    final stored = await _safeRead(keyAuthToken);
+    if (stored != null && stored.trim().isNotEmpty) {
+      return stored.trim();
+    }
+    return null;
   }
 
   /// Wipes credentials on complete data purge
@@ -119,5 +134,6 @@ class AuthService {
     _cachedCollectorId = null;
     await _safeDelete(keyCollectorId);
     await _safeDelete(keyPinHash);
+    await _safeDelete(keyAuthToken);
   }
 }

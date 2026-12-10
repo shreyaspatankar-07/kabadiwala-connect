@@ -1,13 +1,16 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect, useCallback } from "react";
+import { useAuth } from "../../context/AuthContext";
 import { useLanguage } from "../../context/LanguageContext";
-import { mockRecyclerProfile, overridePriceApi } from "../../lib/api";
+import { mockRecyclerProfile, overridePriceApi, fetchPriceBoardApi } from "../../lib/api";
+import { useRealtimeSync } from "../../lib/useRealtimeSync";
 import { EwasteCategory, RecyclerProfile } from "../../lib/types";
 import {
   FileText,
   Upload,
   CheckCircle2,
+  AlertCircle,
   Truck,
   MapPin,
   IndianRupee,
@@ -39,10 +42,45 @@ const ALL_DISTRICTS = [
 ];
 
 export function RecyclerProfileView() {
+  const { user } = useAuth();
   const { t } = useLanguage();
   const [profile, setProfile] = useState<RecyclerProfile>(mockRecyclerProfile);
   const [docFileName, setDocFileName] = useState("MPCB_EPR_Authorization_2024.pdf");
   const [saveSuccess, setSaveSuccess] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+
+  const primaryDistrict = profile.serviceAreaDistricts[0] || "Mumbai";
+
+  const loadLiveRates = useCallback(async () => {
+    try {
+      const board = await fetchPriceBoardApi(primaryDistrict);
+      if (board && board.length > 0) {
+        setProfile((prev) => {
+          const updatedRates = { ...prev.offeredRates };
+          for (const item of board) {
+            const rate = item.recyclerOfferedPrice || item.buyingPrice;
+            if (rate > 0) {
+              updatedRates[item.category as EwasteCategory] = rate;
+            }
+          }
+          return { ...prev, offeredRates: updatedRates };
+        });
+      }
+    } catch (err) {
+      console.warn("Failed to load live recycler rates:", err);
+    }
+  }, [primaryDistrict]);
+
+  useEffect(() => {
+    loadLiveRates();
+  }, [loadLiveRates]);
+
+  useRealtimeSync({
+    tables: ["prices"],
+    onPricesChange: () => {
+      loadLiveRates();
+    },
+  });
 
   const toggleMaterial = (cat: EwasteCategory) => {
     setProfile((prev) => {
@@ -80,24 +118,35 @@ export function RecyclerProfileView() {
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSaving(true);
+    setSaveError(null);
+    setSaveSuccess(false);
 
-    // Sync offered rates to backend across service districts
-    const primaryDistrict = profile.serviceAreaDistricts[0] || "Mumbai";
+    const activeDistrict = profile.serviceAreaDistricts[0] || "Mumbai";
+    const recyclerId = user?.recyclerId || profile.id;
     const syncPromises = Object.entries(profile.offeredRates).map(([category, rate]) => {
       if (rate > 0) {
         return overridePriceApi({
-          district: primaryDistrict,
+          district: activeDistrict,
           category,
           buyingPrice: rate,
           recyclerOfferedPrice: rate,
+          recyclerId,
         });
       }
       return Promise.resolve(true);
     });
 
-    await Promise.all(syncPromises);
-
+    const results = await Promise.all(syncPromises);
     setIsSaving(false);
+
+    if (results.some((ok) => !ok)) {
+      setSaveError(
+        "Failed to persist one or more rates to the backend. Please verify your recycler login session."
+      );
+      return;
+    }
+
+    await loadLiveRates();
     setSaveSuccess(true);
     setTimeout(() => setSaveSuccess(false), 4000);
   };
@@ -122,10 +171,17 @@ export function RecyclerProfileView() {
         </button>
       </div>
 
+      {saveError && (
+        <div className="bg-red-950/90 border border-red-600 text-red-200 px-4 py-3 rounded-xl flex items-center space-x-2 text-sm font-semibold">
+          <AlertCircle className="w-5 h-5 text-red-400" />
+          <span>{saveError}</span>
+        </div>
+      )}
+
       {saveSuccess && (
         <div className="bg-emerald-950/90 border border-emerald-600 text-emerald-200 px-4 py-3 rounded-xl flex items-center space-x-2 text-sm font-semibold">
           <CheckCircle2 className="w-5 h-5 text-emerald-400" />
-          <span>Profile, Service Area, and Rate Card updated successfully!</span>
+          <span>Profile, Service Area, and Rate Card saved to database and synced live!</span>
         </div>
       )}
 

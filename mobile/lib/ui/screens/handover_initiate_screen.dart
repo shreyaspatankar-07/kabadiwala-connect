@@ -5,6 +5,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 import '../../core/audio/audio_service.dart';
 import '../../core/handover/offline_handover_service.dart';
 import '../../core/haptics/haptic_service.dart';
+import '../../core/services/location_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../../data/local_database.dart';
 import '../widgets/big_keypad.dart';
@@ -23,8 +24,8 @@ class HandoverInitiateScreen extends StatefulWidget {
     required this.db,
     required this.audioService,
     this.locale = 'mr',
-    this.initialGpsLat = 19.0760,
-    this.initialGpsLng = 72.8777,
+    this.initialGpsLat,
+    this.initialGpsLng,
     this.handoverService,
     this.autoGenerateQr = true,
   });
@@ -37,8 +38,8 @@ class HandoverInitiateScreen extends StatefulWidget {
   final AppDatabase db;
   final AudioFeedbackService audioService;
   final String locale;
-  final double initialGpsLat;
-  final double initialGpsLng;
+  final double? initialGpsLat;
+  final double? initialGpsLng;
   final OfflineHandoverService? handoverService;
   final bool autoGenerateQr;
 
@@ -92,12 +93,29 @@ class _HandoverInitiateScreenState extends State<HandoverInitiateScreen> {
 
   Future<void> _generateHandoverQR() async {
     await HapticService.heavyImpact();
+    double gpsLat = widget.initialGpsLat ?? 0.0;
+    double gpsLng = widget.initialGpsLng ?? 0.0;
+    if (widget.initialGpsLat == null || widget.initialGpsLng == null) {
+      final loc = await const LocationService().getCurrentOrFallbackLocation();
+      if (loc.source != 'pending') {
+        gpsLat = loc.latitude;
+        gpsLng = loc.longitude;
+      } else {
+        final str = await LocationService.getCurrentLocationString();
+        final coords = LocationService.parseCoordinates(str);
+        if (coords != null) {
+          gpsLat = coords.latitude;
+          gpsLng = coords.longitude;
+        }
+      }
+    }
+
     final result = await _handoverService.initiateHandover(
       lotId: widget.lotId,
       weightKg: _currentWeight,
       photoHashes: ['photo_hash_fresh_01'],
-      gpsLat: widget.initialGpsLat,
-      gpsLng: widget.initialGpsLng,
+      gpsLat: gpsLat,
+      gpsLng: gpsLng,
     );
 
     if (mounted) {

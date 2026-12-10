@@ -54,6 +54,8 @@ def _to_response_dto(
         categories=req.categories or [],
         photo_urls=req.photo_urls or [],
         address_text=req.address_text,
+        weight_category=req.weight_category,
+        preferred_time_slot=req.preferred_time_slot,
         latitude=lat,
         longitude=lng,
         estimated_distance_km=dist_km,
@@ -97,7 +99,9 @@ async def create_pickup_request(
         location=wkt_location,
         address_text=payload.address,
         categories=payload.categories or [],
-        photo_urls=payload.photos or [],
+        photo_urls=list(payload.photos or []),
+        weight_category=payload.weight_category,
+        preferred_time_slot=payload.preferred_time_slot,
         status=PickupStatus.CREATED,
     )
 

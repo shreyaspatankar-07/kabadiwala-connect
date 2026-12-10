@@ -46,6 +46,8 @@ class PickupDispatchNotifier extends StateNotifier<PickupDispatchState> {
 
   static List<String> get _urlsToTry => AppConfig.candidateUrls;
 
+  PickupDispatchState get currentState => state;
+
   PickupDispatchNotifier({
     http.Client? client,
     AudioFeedbackService? audioService,
@@ -70,7 +72,10 @@ class PickupDispatchNotifier extends StateNotifier<PickupDispatchState> {
           'radius_meters': radiusMeters.toString(),
         });
 
-        final response = await _client.get(uri).timeout(const Duration(seconds: 4));
+        final headers = await SessionService.getAuthHeaders();
+        final response = await _client
+            .get(uri, headers: headers)
+            .timeout(const Duration(seconds: 4));
         if (response.statusCode == 200) {
           final List<dynamic> data = jsonDecode(response.body);
           final items = data
@@ -106,8 +111,11 @@ class PickupDispatchNotifier extends StateNotifier<PickupDispatchState> {
 
     for (final base in _urlsToTry) {
       try {
+        final headers = await SessionService.getAuthHeaders();
         final uri = Uri.parse('$base/pickup/${pickup.id}/accept');
-        final response = await _client.post(uri).timeout(const Duration(seconds: 4));
+        final response = await _client
+            .post(uri, headers: headers)
+            .timeout(const Duration(seconds: 4));
 
         if (response.statusCode == 200) {
           final updated = PickupRequestDto.fromJson(jsonDecode(response.body));
@@ -130,23 +138,24 @@ class PickupDispatchNotifier extends StateNotifier<PickupDispatchState> {
     // Local optimistic acceptance if offline
     final collectorId =
         await SessionService.getCollectorId() ?? await SessionService.getOrCreateCollectorId();
-    final optimistic = PickupRequestDto(
-      id: pickup.id,
-      publicCode: pickup.publicCode,
-      status: 'ACCEPTED',
-      categories: pickup.categories,
-      photoUrls: pickup.photoUrls,
-      addressText: pickup.addressText,
-      latitude: pickup.latitude,
-      longitude: pickup.longitude,
-      estimatedDistanceKm: pickup.estimatedDistanceKm,
-      assignedCollectorId: collectorId,
-      createdAt: pickup.createdAt,
-    );
-
     final remaining = state.nearbyPickups.where((p) => p.id != pickup.id).toList();
     state = state.copyWith(
-      activePickup: optimistic,
+      activePickup: PickupRequestDto(
+        id: pickup.id,
+        publicCode: pickup.publicCode,
+        status: 'ACCEPTED',
+        categories: pickup.categories,
+        photoUrls: pickup.photoUrls,
+        addressText: pickup.addressText,
+        latitude: pickup.latitude,
+        longitude: pickup.longitude,
+        estimatedDistanceKm: pickup.estimatedDistanceKm,
+        assignedCollectorId: collectorId,
+        citizenPhone: pickup.citizenPhone,
+        weightCategory: pickup.weightCategory,
+        preferredTimeSlot: pickup.preferredTimeSlot,
+        createdAt: pickup.createdAt,
+      ),
       nearbyPickups: remaining,
       isLoading: false,
     );
@@ -154,12 +163,40 @@ class PickupDispatchNotifier extends StateNotifier<PickupDispatchState> {
     return true;
   }
 
+  /// Ingests an incoming Supabase Realtime `postgres_changes` record for `pickup_requests`.
+  PickupRequestDto? ingestRealtimeRecord(Map<String, dynamic> record) {
+    final dto = PickupRequestDto.fromJson(record);
+    if (dto.id.isEmpty) return null;
+
+    final statusUpper = dto.status.toUpperCase();
+    if (statusUpper == 'CREATED' || statusUpper == 'DISPATCHED') {
+      if (state.dismissedPickupIds.contains(dto.id)) return null;
+      final updatedList = [
+        dto,
+        ...state.nearbyPickups.where((p) => p.id != dto.id),
+      ];
+      state = state.copyWith(nearbyPickups: updatedList);
+      return dto;
+    }
+
+    // Update activePickup if it matches
+    if (state.activePickup != null && state.activePickup!.id == dto.id) {
+      state = state.copyWith(
+        activePickup: statusUpper == 'COMPLETED' ? null : dto,
+      );
+    }
+    return null;
+  }
+
   /// Mark arrived at destination
   Future<bool> markArrived(String pickupId) async {
     for (final base in _urlsToTry) {
       try {
+        final headers = await SessionService.getAuthHeaders();
         final uri = Uri.parse('$base/pickup/$pickupId/arrived');
-        final response = await _client.post(uri).timeout(const Duration(seconds: 4));
+        final response = await _client
+            .post(uri, headers: headers)
+            .timeout(const Duration(seconds: 4));
         if (response.statusCode == 200) {
           debugPrint('[PickupDispatch] Marked arrived for $pickupId');
           break;
@@ -180,6 +217,9 @@ class PickupDispatchNotifier extends StateNotifier<PickupDispatchState> {
           longitude: state.activePickup!.longitude,
           estimatedDistanceKm: state.activePickup!.estimatedDistanceKm,
           assignedCollectorId: state.activePickup!.assignedCollectorId,
+          citizenPhone: state.activePickup!.citizenPhone,
+          weightCategory: state.activePickup!.weightCategory,
+          preferredTimeSlot: state.activePickup!.preferredTimeSlot,
           createdAt: state.activePickup!.createdAt,
         ),
       );
@@ -192,11 +232,12 @@ class PickupDispatchNotifier extends StateNotifier<PickupDispatchState> {
   Future<bool> completePickup(String pickupId, {String? lotId}) async {
     for (final base in _urlsToTry) {
       try {
+        final headers = await SessionService.getAuthHeaders();
         final uri = Uri.parse('$base/pickup/$pickupId/complete');
         final response = await _client
             .post(
               uri,
-              headers: {'Content-Type': 'application/json'},
+              headers: headers,
               body: jsonEncode({'lot_id': lotId}),
             )
             .timeout(const Duration(seconds: 4));

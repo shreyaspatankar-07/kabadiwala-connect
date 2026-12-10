@@ -165,3 +165,82 @@ async def test_collector_price_reporting_flow(async_client: AsyncClient):
         "boundaries" in inv_data["review_reason"].lower()
         or "india" in inv_data["review_reason"].lower()
     )
+
+
+@pytest.mark.asyncio
+async def test_price_override_immediately_updates_board_and_recycler_rates(
+    async_client: AsyncClient, db_session, test_recycler_user
+):
+    from datetime import date, timedelta
+    from geoalchemy2.elements import WKTElement
+    from app.models.schema import AuthorizationBody, AuthorizationStatus, Recycler
+
+    _, recycler_token = test_recycler_user
+    recycler_headers = {"Authorization": f"Bearer {recycler_token}"}
+
+    # Seed matching recycler record for test_recycler_user (REC-TEST-001)
+    rec = Recycler(
+        id="REC-TEST-001",
+        name="Test Recycler",
+        facility_location=WKTElement("POINT(72.8777 19.0760)", srid=4326),
+        materials_accepted=["PCB"],
+        authorization_number="MPCB/TEST/001",
+        authorization_body=AuthorizationBody.CPCB,
+        authorization_status=AuthorizationStatus.VERIFIED,
+        authorization_valid_till=date.today() + timedelta(days=180),
+        phone="+919820000001",
+        offered_rates={"PCB": 400.0},
+    )
+    db_session.add(rec)
+    await db_session.commit()
+
+    # Baseline price
+    await async_client.post(
+        "/api/v1/prices",
+        headers=recycler_headers,
+        json={
+            "category": "PCB",
+            "sub_category": "standard",
+            "district": "Mumbai",
+            "latitude": 19.0760,
+            "longitude": 72.8777,
+            "buying_price": 400.0,
+            "selling_quoted_price": 420.0,
+            "unit": "kg",
+            "market_min": 360.0,
+            "market_max": 440.0,
+            "source": "synthetic",
+        },
+    )
+
+    # Override price via POST /prices
+    override_resp = await async_client.post(
+        "/api/v1/prices",
+        headers=recycler_headers,
+        json={
+            "category": "PCB",
+            "sub_category": "standard",
+            "district": "Mumbai",
+            "latitude": 19.0760,
+            "longitude": 72.8777,
+            "buying_price": 485.0,
+            "selling_quoted_price": 510.0,
+            "unit": "kg",
+            "market_min": 440.0,
+            "market_max": 530.0,
+            "source": "field_survey",
+        },
+    )
+    assert override_resp.status_code == 201, override_resp.text
+
+    # Board must immediately reflect 485.0 (not median/avg 442.5)
+    board_resp = await async_client.get("/api/v1/prices/board?district=Mumbai&category=PCB")
+    assert board_resp.status_code == 200
+    board_data = board_resp.json()
+    assert board_data["current_buying_price"] == 485.0
+    assert board_data["recycler_offered_price"] == 510.0
+
+    # Recycler offered_rates JSONB must also be updated
+    rec_resp = await async_client.get("/api/v1/recyclers/REC-TEST-001")
+    assert rec_resp.status_code == 200
+    assert rec_resp.json()["offered_rates"]["PCB"] == 510.0

@@ -18,6 +18,7 @@ from app.models.schema import (
     LedgerEntry,
     LedgerEntryType,
     PaymentStatus,
+    SyncQueue,
     Traceability,
     Transaction,
     TransactionStatus,
@@ -33,6 +34,14 @@ from app.schemas.handover import (
 
 GENESIS_HASH = "0" * 64
 REF_CHARSET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
+CANONICAL_HMAC_KEYS = (
+    "lot_id",
+    "handover_ref_no",
+    "weight_kg",
+    "gps_lat",
+    "gps_lng",
+    "timestamp",
+)
 
 
 class HandoverService:
@@ -44,11 +53,27 @@ class HandoverService:
         return "".join(secrets.choice(REF_CHARSET) for _ in range(6))
 
     @staticmethod
+    def _canonical_payload(payload_dict: dict[str, Any]) -> dict[str, Any]:
+        """Extracts and normalizes the canonical HMAC payload fields across mobile & backend."""
+        canonical: dict[str, Any] = {}
+        for key in CANONICAL_HMAC_KEYS:
+            if key not in payload_dict or payload_dict[key] is None:
+                continue
+            val = payload_dict[key]
+            if key == "weight_kg":
+                val = round(float(val), 2)
+            elif key in ("gps_lat", "gps_lng"):
+                val = round(float(val), 6)
+            else:
+                val = str(val)
+            canonical[key] = val
+        return canonical
+
+    @staticmethod
     def sign_payload(payload_dict: dict[str, Any]) -> str:
-        """Computes deterministic HMAC-SHA256 signature over sorted JSON payload."""
-        # Ensure signature field is not included in signed content
-        clean_dict = {k: v for k, v in payload_dict.items() if k != "signature"}
-        serialized = json.dumps(clean_dict, sort_keys=True, separators=(",", ":"))
+        """Computes deterministic HMAC-SHA256 signature over canonical sorted JSON payload."""
+        canonical_dict = HandoverService._canonical_payload(payload_dict)
+        serialized = json.dumps(canonical_dict, sort_keys=True, separators=(",", ":"))
         return hmac.new(
             settings.SECRET_KEY.encode("utf-8"),
             serialized.encode("utf-8"),
@@ -59,7 +84,7 @@ class HandoverService:
     def verify_payload_signature(payload_dict: dict[str, Any], signature: str) -> bool:
         """Constant-time verification of HMAC-SHA256 signature."""
         expected = HandoverService.sign_payload(payload_dict)
-        return hmac.compare_digest(expected, signature)
+        return hmac.compare_digest(expected.lower(), signature.strip().lower())
 
     @classmethod
     async def initiate_handover(
@@ -386,14 +411,16 @@ class HandoverService:
         )
         traceability = trace_res.scalar_one_or_none()
 
-        # 2. Match by lot_id containing clean_code or SyncQueue
+        # 2. Match by exact lot_id or SyncQueue
         if not traceability:
             trace_res = await db.execute(
-                select(Traceability).where(Traceability.lot_id.ilike(f"%{clean_code}%"))
+                select(Traceability).where(Traceability.lot_id == clean_code)
             )
             traceability = trace_res.scalar_one_or_none()
 
-        # Check SyncQueue for pending handover operations matching clean_code
+        # 3. Check SyncQueue for synced handover operations matching clean_code
+        matched_tx: Transaction | None = None
+        matched_sq_payload: dict[str, Any] | None = None
         if not traceability:
             sync_res = await db.execute(
                 select(SyncQueue)
@@ -403,101 +430,87 @@ class HandoverService:
             for sq in sync_res.scalars().all():
                 payload = sq.payload or {}
                 if payload.get("handover_ref_no", "").strip().upper() == clean_code:
+                    matched_sq_payload = payload
                     sq_lot_id = payload.get("lot_id")
                     if sq_lot_id:
                         tx_match_res = await db.execute(
                             select(Transaction).where(Transaction.lot_id == sq_lot_id)
                         )
                         matched_tx = tx_match_res.scalar_one_or_none()
-                        if matched_tx:
-                            break
+                    break
 
-        # 3. If no exact Traceability match, search by transaction lot_id or find latest unconfirmed lot
-        if not traceability:
-            # Check if any Transaction has a lot_id containing clean_code (e.g. lot suffix "EA30D")
-            tx_match_res = await db.execute(
-                select(Transaction).where(Transaction.lot_id.ilike(f"%{clean_code}%"))
+        if not traceability and matched_tx and matched_sq_payload is not None:
+            existing_trace_res = await db.execute(
+                select(Traceability).where(Traceability.lot_id == matched_tx.lot_id)
             )
-            matched_tx = tx_match_res.scalar_one_or_none()
+            existing_trace = existing_trace_res.scalar_one_or_none()
 
-            # If no direct lot_id match, find the most recent unconfirmed or pending transaction
-            if not matched_tx and len(clean_code) >= 4:
-                recent_tx_res = await db.execute(
-                    select(Transaction)
-                    .where(
-                        Transaction.transaction_status.in_([
-                            TransactionStatus.LISTED,
-                            TransactionStatus.HANDOVER_PENDING,
-                            TransactionStatus.MATCHED,
-                        ])
-                    )
-                    .order_by(desc(Transaction.created_at))
-                    .limit(1)
-                )
-                matched_tx = recent_tx_res.scalar_one_or_none()
+            now_utc = datetime.now(UTC)
+            gps_lat = float(matched_sq_payload.get("gps_lat", 19.6967))
+            gps_lng = float(matched_sq_payload.get("gps_lng", 72.7699))
+            photo_hashes = matched_sq_payload.get(
+                "photo_hashes",
+                (existing_trace.photo_hashes if existing_trace else []) or [],
+            )
 
-            if matched_tx:
-                # Check if a Traceability record already exists for this transaction
-                existing_trace_res = await db.execute(
-                    select(Traceability).where(Traceability.lot_id == matched_tx.lot_id)
-                )
-                existing_trace = existing_trace_res.scalar_one_or_none()
-
-                now_utc = datetime.now(UTC)
-                collector_hash = hashlib.sha256(str(matched_tx.collector_id).encode("utf-8")).hexdigest()[:16]
-                photo_hashes = (existing_trace.photo_hashes if existing_trace else []) or []
+            # Preserve mobile-signed payload if signature is valid; otherwise sign canonical payload
+            if "signature" in matched_sq_payload:
+                qr_payload_str = json.dumps(matched_sq_payload, separators=(",", ":"))
+            else:
+                collector_hash = hashlib.sha256(
+                    str(matched_tx.collector_id).encode("utf-8")
+                ).hexdigest()[:16]
                 payload = {
                     "lot_id": matched_tx.lot_id,
                     "handover_ref_no": clean_code,
                     "weight_kg": round(float(matched_tx.weight_kg), 2),
                     "photo_hashes": photo_hashes,
-                    "timestamp": now_utc.isoformat(),
-                    "gps_lat": 19.6967,
-                    "gps_lng": 72.7699,
+                    "timestamp": matched_sq_payload.get("timestamp", now_utc.isoformat()),
+                    "gps_lat": round(gps_lat, 6),
+                    "gps_lng": round(gps_lng, 6),
                     "collector_id_hash": collector_hash,
                 }
-                sig = cls.sign_payload(payload)
-                payload["signature"] = sig
+                payload["signature"] = cls.sign_payload(payload)
                 qr_payload_str = json.dumps(payload, separators=(",", ":"))
 
-                if existing_trace:
-                    # Update the existing traceability record with the collector's 6-character short code and signature
-                    existing_trace.handover_ref_no = clean_code
-                    existing_trace.qr_payload = qr_payload_str
-                    traceability = existing_trace
-                else:
-                    last_rec_res = await db.execute(
-                        select(Traceability).order_by(desc(Traceability.created_at)).limit(1)
-                    )
-                    last_rec = last_rec_res.scalar_one_or_none()
-                    prev_hash = last_rec.record_hash if last_rec else GENESIS_HASH
-                    initial_record_hash = hashlib.sha256(f"{qr_payload_str}:{prev_hash}".encode()).hexdigest()
+            if existing_trace:
+                existing_trace.handover_ref_no = clean_code
+                existing_trace.qr_payload = qr_payload_str
+                traceability = existing_trace
+            else:
+                last_rec_res = await db.execute(
+                    select(Traceability).order_by(desc(Traceability.created_at)).limit(1)
+                )
+                last_rec = last_rec_res.scalar_one_or_none()
+                prev_hash = last_rec.record_hash if last_rec else GENESIS_HASH
+                initial_record_hash = hashlib.sha256(
+                    f"{qr_payload_str}:{prev_hash}".encode()
+                ).hexdigest()
 
-                    traceability = Traceability(
-                        lot_id=matched_tx.lot_id,
-                        photo_hashes=photo_hashes,
-                        weight_kg=matched_tx.weight_kg,
-                        timestamp=now_utc,
-                        gps_lat=19.6967,
-                        gps_lng=72.7699,
-                        location=WKTElement("POINT(72.7699 19.6967)", srid=4326),
-                        handover_ref_no=clean_code,
-                        qr_payload=qr_payload_str,
-                        recycler_confirmation=False,
-                        downstream_status=DownstreamStatus.RECEIVED,
-                        record_hash=initial_record_hash,
-                        prev_hash=prev_hash,
-                        created_at=now_utc,
-                    )
-                    db.add(traceability)
+                traceability = Traceability(
+                    lot_id=matched_tx.lot_id,
+                    photo_hashes=photo_hashes,
+                    weight_kg=matched_tx.weight_kg,
+                    timestamp=now_utc,
+                    gps_lat=gps_lat,
+                    gps_lng=gps_lng,
+                    location=WKTElement(f"POINT({gps_lng} {gps_lat})", srid=4326),
+                    handover_ref_no=clean_code,
+                    qr_payload=qr_payload_str,
+                    recycler_confirmation=False,
+                    downstream_status=DownstreamStatus.RECEIVED,
+                    record_hash=initial_record_hash,
+                    prev_hash=prev_hash,
+                    created_at=now_utc,
+                )
+                db.add(traceability)
 
-                matched_tx.transaction_status = TransactionStatus.HANDOVER_PENDING
-                await db.commit()
-                if traceability:
-                    await db.refresh(traceability)
+            matched_tx.transaction_status = TransactionStatus.HANDOVER_PENDING
+            await db.commit()
+            await db.refresh(traceability)
 
         if not traceability:
-            raise NotFoundError("Handover Reference", handover_ref_no)
+            raise NotFoundError("Handover Reference", clean_code)
 
         tx_res = await db.execute(
             select(Transaction).where(Transaction.lot_id == traceability.lot_id)

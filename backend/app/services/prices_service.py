@@ -18,7 +18,7 @@ from app.data_pipeline.schemas import (
 )
 from app.data_pipeline.updater import RollingBoardUpdater
 from app.data_pipeline.validator import DataValidator
-from app.models.schema import Price, PriceSource, PriceUnit
+from app.models.schema import Price, PriceSource, PriceUnit, Recycler
 from app.schemas.prices import (
     PriceBoardCategory,
     PriceBoardResponse,
@@ -87,13 +87,19 @@ class PricesService:
 
     @classmethod
     async def create_price(cls, data: PriceCreate, db: AsyncSession) -> PriceResponse:
+        district = data.district.strip()
+        category = data.category.strip()
+        city = data.city.strip() if data.city else None
+        now_utc = datetime.now(UTC)
+
         pt = WKTElement(f"POINT({data.longitude} {data.latitude})", srid=4326)
         p = Price(
-            category=data.category,
+            category=category,
             sub_category=data.sub_category,
-            district=data.district,
-            city=data.city,
+            district=district,
+            city=city,
             location=pt,
+            recorded_at=now_utc,
             buying_price=data.buying_price,
             selling_quoted_price=data.selling_quoted_price,
             unit=PriceUnit(data.unit),
@@ -103,6 +109,22 @@ class PricesService:
             source=PriceSource(data.source),
         )
         db.add(p)
+
+        # If submitted by or linked to a recycler, synchronize offered_rates JSONB
+        if data.recycler_id:
+            rec_res = await db.execute(select(Recycler).where(Recycler.id == data.recycler_id))
+            recycler = rec_res.scalar_one_or_none()
+            if recycler:
+                updated_rates = dict(recycler.offered_rates or {})
+                rate_val = (
+                    float(data.selling_quoted_price)
+                    if data.selling_quoted_price and data.selling_quoted_price > 0
+                    else float(data.buying_price)
+                )
+                updated_rates[category] = rate_val
+                recycler.offered_rates = updated_rates
+                recycler.updated_at = now_utc
+
         await db.commit()
         await db.refresh(p)
         return cls._to_response(p)
@@ -123,8 +145,19 @@ class PricesService:
         if category:
             query = query.where(Price.category.ilike(f"%{category}%"))
 
-        res = await db.execute(query.order_by(Price.recorded_at.desc()))
+        res = await db.execute(
+            query.order_by(Price.recorded_at.desc(), Price.created_at.desc())
+        )
         db_prices = res.scalars().all()
+
+        # Track latest recorded row per (category, sub_category) so immediate overrides reflect right away
+        latest_by_group: dict[tuple[str, str], Price] = {}
+        latest_by_category: dict[str, Price] = {}
+        for p in db_prices:
+            c_key = p.category.strip().lower()
+            s_key = (p.sub_category or "standard").strip().lower()
+            latest_by_group.setdefault((c_key, s_key), p)
+            latest_by_category.setdefault(c_key, p)
 
         # 1. Convert DB prices to CleanedPriceObservation for RollingBoardUpdater
         cleaned_observations: list[CleanedPriceObservation] = []
@@ -186,9 +219,10 @@ class PricesService:
 
         rates: list[PriceBoardCategory] = []
         for r in sql_rows:
-            cat_key = r.category.lower()
-            sub_key = (r.sub_category or "standard").lower()
+            cat_key = r.category.strip().lower()
+            sub_key = (r.sub_category or "standard").strip().lower()
             rolling = rolling_map.get((cat_key, sub_key)) or rolling_map.get((cat_key, ""))
+            latest_row = latest_by_group.get((cat_key, sub_key)) or latest_by_category.get(cat_key)
 
             min_inr = float(r.min_rate or 0.0)
             max_inr = float(r.max_rate or 0.0)
@@ -209,6 +243,20 @@ class PricesService:
                 last_updated = r.last_ts if r.last_ts else now
                 if last_updated.tzinfo is None:
                     last_updated = last_updated.replace(tzinfo=UTC)
+
+            # Immediately surface authoritative admin/recycler rate overrides on the active board
+            if latest_row and latest_row.source in (
+                PriceSource.FIELD_SURVEY,
+                PriceSource.RECYCLER_QUOTE,
+            ):
+                current_price = float(latest_row.buying_price)
+                min_inr = float(latest_row.market_min)
+                max_inr = float(latest_row.market_max)
+                recycler_quote = float(latest_row.selling_quoted_price)
+                latest_ts = latest_row.recorded_at
+                if latest_ts.tzinfo is None:
+                    latest_ts = latest_ts.replace(tzinfo=UTC)
+                last_updated = latest_ts
 
             if quality_score >= 70.0:
                 confidence = "high"

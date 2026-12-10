@@ -1,10 +1,11 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import { useLanguage } from "../../context/LanguageContext";
 import { mockPriceBoards, fetchPriceBoardApi, overridePriceApi } from "../../lib/api";
+import { useRealtimeSync } from "../../lib/useRealtimeSync";
 import { EwasteCategory, PriceBoardItem } from "../../lib/types";
-import { TrendingUp, ArrowUpRight, ArrowDownRight, Minus, Edit3, CheckCircle2, Loader2 } from "lucide-react";
+import { TrendingUp, ArrowUpRight, ArrowDownRight, Minus, Edit3, CheckCircle2, AlertCircle, Loader2 } from "lucide-react";
 
 export function AdminPriceBoardView() {
   const { t } = useLanguage();
@@ -13,24 +14,37 @@ export function AdminPriceBoardView() {
   const [overrideCategory, setOverrideCategory] = useState<EwasteCategory>("PCB");
   const [newRate, setNewRate] = useState("430");
   const [overrideMsg, setOverrideMsg] = useState<string | null>(null);
+  const [overrideError, setOverrideError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  useEffect(() => {
-    let isMounted = true;
-    fetchPriceBoardApi(overrideDistrict).then((res) => {
-      if (isMounted && res && res.length > 0) {
+  const loadBoard = useCallback(async () => {
+    try {
+      const res = await fetchPriceBoardApi(overrideDistrict);
+      if (res && res.length > 0) {
         setPrices(res);
       }
-    });
-    return () => {
-      isMounted = false;
-    };
+    } catch (err) {
+      console.warn("AdminPriceBoardView failed to fetch prices:", err);
+    }
   }, [overrideDistrict]);
+
+  useEffect(() => {
+    loadBoard();
+  }, [loadBoard]);
+
+  useRealtimeSync({
+    tables: ["prices"],
+    onPricesChange: () => {
+      loadBoard();
+    },
+  });
 
   const handleOverride = async (e: React.FormEvent) => {
     e.preventDefault();
     const rate = parseFloat(newRate) || 0;
     setIsSubmitting(true);
+    setOverrideError(null);
+    setOverrideMsg(null);
 
     const success = await overridePriceApi({
       district: overrideDistrict,
@@ -38,44 +52,18 @@ export function AdminPriceBoardView() {
       buyingPrice: rate,
     });
 
-    setPrices((prev) => {
-      const exists = prev.some((p) => p.district === overrideDistrict && p.category === overrideCategory);
-      if (exists) {
-        return prev.map((p) =>
-          p.district === overrideDistrict && p.category === overrideCategory
-            ? {
-                ...p,
-                buyingPrice: rate,
-                isOverridden: true,
-                lastUpdated: new Date().toISOString(),
-              }
-            : p
-        );
-      } else {
-        return [
-          {
-            district: overrideDistrict,
-            category: overrideCategory,
-            buyingPrice: rate,
-            marketMin: Math.round(rate * 0.9),
-            marketMax: Math.round(rate * 1.1),
-            recyclerOfferedPrice: Math.round(rate * 1.05),
-            trend: "up" as const,
-            percentChange: 0,
-            confidence: "high" as const,
-            isOverridden: true,
-            lastUpdated: new Date().toISOString(),
-          },
-          ...prev,
-        ];
-      }
-    });
-
     setIsSubmitting(false);
+
+    if (!success) {
+      setOverrideError(
+        `Failed to save price override for ${overrideDistrict} - ${overrideCategory}. Check authentication and server connectivity.`
+      );
+      return;
+    }
+
+    await loadBoard();
     setOverrideMsg(
-      success
-        ? `Price for ${overrideDistrict} - ${overrideCategory} updated to ₹${rate}/kg and synced to server!`
-        : `Price for ${overrideDistrict} - ${overrideCategory} updated locally to ₹${rate}/kg (offline mode).`
+      `Price for ${overrideDistrict} - ${overrideCategory} updated to ₹${rate}/kg and broadcast live!`
     );
     setTimeout(() => setOverrideMsg(null), 5000);
   };
@@ -88,6 +76,13 @@ export function AdminPriceBoardView() {
           Monitor rolling benchmark prices and manually enforce price stability ceilings
         </p>
       </div>
+
+      {overrideError && (
+        <div className="bg-red-950/90 border border-red-600 text-red-200 px-4 py-3 rounded-xl flex items-center space-x-2 text-sm font-semibold">
+          <AlertCircle className="w-5 h-5 text-red-400" />
+          <span>{overrideError}</span>
+        </div>
+      )}
 
       {overrideMsg && (
         <div className="bg-emerald-950/90 border border-emerald-600 text-emerald-200 px-4 py-3 rounded-xl flex items-center space-x-2 text-sm font-semibold">

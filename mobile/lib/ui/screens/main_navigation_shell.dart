@@ -1,51 +1,64 @@
 import 'dart:async';
+import 'dart:io';
 import 'package:connectivity_plus/connectivity_plus.dart';
-import 'package:drift/drift.dart' show countAll;
+import 'package:drift/drift.dart' show Value, countAll;
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../core/audio/audio_service.dart';
 import '../../core/auth/session_service.dart';
 import '../../core/config/app_config.dart';
 import '../../core/haptics/haptic_service.dart';
+import '../../core/services/location_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../../data/local_database.dart';
+import '../../data/models/pickup_request_model.dart';
+import '../../data/providers/pickup_provider.dart';
+import '../../data/repositories/ledger_repository.dart';
 import '../../data/repositories/lot_repository.dart';
 import '../../data/repositories/price_repository.dart';
-import '../../data/repositories/ledger_repository.dart';
 import '../../data/sync/sync_engine.dart';
+import '../../main.dart' show appLocaleProvider;
 import '../widgets/demo_banner.dart';
+import '../widgets/pickup_alert_dialog.dart';
 import '../widgets/speaker_button.dart';
 import '../widgets/sync_status_badge.dart';
 import 'add_lot_screen.dart';
 import 'earnings_screen.dart';
 import 'price_board_screen.dart';
 import 'privacy_screen.dart';
+import 'profile_screen.dart';
 import 'safety_screen.dart';
-import '../../data/models/pickup_request_model.dart';
-import '../widgets/pickup_alert_dialog.dart';
 
-/// Bottom Navigation Shell with 4 tabs:
+/// Bottom Navigation Shell with 5 tabs:
 /// 1. Add Lot (माल जोडा / माल जोड़ें)
 /// 2. Price Board (दर फलक / भाव सूची)
 /// 3. Earnings (कमाई)
 /// 4. Safety (सुरक्षा)
-/// Includes persistent speaker button, sync status badge, and min 56dp touch targets.
+/// 5. Profile (प्रोफाइल / प्रोफ़ाइल / Profile)
+/// Includes persistent speaker button, reactive language switcher, sync badge,
+/// and Supabase Realtime pickup dispatch notifications.
 class MainNavigationShell extends StatefulWidget {
   const MainNavigationShell({
     super.key,
     required this.audioService,
     this.initialLocale = 'mr',
+    this.onLocaleChanged,
     this.lotRepository,
     this.priceRepository,
     this.db,
     this.ledgerRepository,
+    this.pickupNotifier,
   });
 
   final AudioFeedbackService audioService;
   final String initialLocale;
+  final ValueChanged<String>? onLocaleChanged;
   final LotRepository? lotRepository;
   final PriceRepository? priceRepository;
   final AppDatabase? db;
   final LedgerRepository? ledgerRepository;
+  final PickupDispatchNotifier? pickupNotifier;
 
   @override
   State<MainNavigationShell> createState() => _MainNavigationShellState();
@@ -53,9 +66,11 @@ class MainNavigationShell extends StatefulWidget {
 
 class _MainNavigationShellState extends State<MainNavigationShell> {
   int _currentIndex = 0;
-  bool _isOnline = true; // default optimistic until checked
-  int _pendingCount = 0; // live pending count
+  bool _isOnline = true;
+  int _pendingCount = 0;
   String _activeCollectorId = 'KC-C-COLLECTOR';
+  late String _activeLocale;
+  String _operatingDistrict = 'Palghar';
 
   late final AppDatabase _db;
   late final bool _ownsDb;
@@ -63,18 +78,45 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
   late final PriceRepository _priceRepo;
   SyncEngine? _syncEngine;
   StreamSubscription<SyncEngineState>? _syncSub;
+  RealtimeChannel? _pickupRealtimeChannel;
+  PickupDispatchNotifier? _fallbackPickupNotifier;
+  bool _isPickupDialogOpen = false;
 
   final List<String> _tabPromptKeys = [
     'tabAddLot',
     'tabPriceBoard',
     'tabEarnings',
     'tabSafety',
+    'tabSafety',
   ];
+
+  bool get _isTestEnv {
+    try {
+      if (Platform.environment.containsKey('FLUTTER_TEST')) return true;
+    } catch (_) {}
+    return WidgetsBinding.instance.runtimeType.toString().contains('Test');
+  }
+
+  PickupDispatchNotifier _resolvePickupNotifier() {
+    if (widget.pickupNotifier != null) return widget.pickupNotifier!;
+    try {
+      return ProviderScope.containerOf(context, listen: false)
+          .read(pickupDispatchProvider.notifier);
+    } catch (_) {
+      _fallbackPickupNotifier ??=
+          PickupDispatchNotifier(audioService: widget.audioService);
+      return _fallbackPickupNotifier!;
+    }
+  }
 
   @override
   void initState() {
     super.initState();
+    _activeLocale = widget.initialLocale;
+    widget.audioService.setLocale(_activeLocale);
+
     _initCollectorId();
+    _initOperatingDistrict();
     if (widget.db != null) {
       _db = widget.db!;
       _ownsDb = false;
@@ -90,7 +132,7 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
 
     _initConnectivityAndPending();
 
-    if (!WidgetsBinding.instance.runtimeType.toString().contains('Test')) {
+    if (!_isTestEnv) {
       try {
         _syncEngine = SyncEngine(db: _db, serverBaseUrl: AppConfig.apiBaseUrl);
         _syncSub = _syncEngine!.stateStream.listen((state) {
@@ -103,11 +145,96 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
       } catch (e) {
         debugPrint('[MainNavigationShell] SyncEngine init fallback: $e');
       }
+      _initRealtimePickupSubscription();
     }
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      widget.audioService.speakPrompt(_tabPromptKeys[_currentIndex]);
+      unawaited(widget.audioService.speakPrompt(_tabPromptKeys[_currentIndex]));
     });
+  }
+
+  @override
+  void didUpdateWidget(MainNavigationShell oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.initialLocale != oldWidget.initialLocale &&
+        widget.initialLocale != _activeLocale) {
+      setState(() {
+        _activeLocale = widget.initialLocale;
+      });
+      widget.audioService.setLocale(widget.initialLocale);
+    }
+  }
+
+  void _initRealtimePickupSubscription() {
+    if (!AppConfig.isSupabaseConfigured) return;
+    try {
+      final client = Supabase.instance.client;
+      _pickupRealtimeChannel = client
+          .channel('mobile-pickup-requests')
+          .onPostgresChanges(
+            event: PostgresChangeEvent.all,
+            schema: 'public',
+            table: 'pickup_requests',
+            callback: (payload) {
+              if (!mounted || payload.newRecord.isEmpty) return;
+              final notifier = _resolvePickupNotifier();
+              final incoming = notifier.ingestRealtimeRecord(payload.newRecord);
+              if (incoming != null && !_isPickupDialogOpen) {
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (mounted && !_isPickupDialogOpen) {
+                    _showPickupAlertDialog(context, _activeLocale, incoming);
+                  }
+                });
+              }
+            },
+          )
+          .subscribe();
+    } catch (e) {
+      debugPrint('[MainNavigationShell] Realtime pickup subscription skipped: $e');
+    }
+  }
+
+  Future<void> _initOperatingDistrict() async {
+    try {
+      final savedArea = await SessionService.getOperatingArea();
+      if (savedArea != null && savedArea.isNotEmpty && mounted) {
+        setState(() => _operatingDistrict = savedArea);
+        return;
+      }
+      if (!_isTestEnv) {
+        final loc = await const LocationService().getCurrentOrFallbackLocation();
+        if (loc.source != 'pending' && loc.district.isNotEmpty && mounted) {
+          setState(() => _operatingDistrict = loc.district);
+        }
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _handleLocaleChange(String newLocale) async {
+    if (newLocale == _activeLocale) return;
+    unawaited(HapticService.selectionClick());
+    setState(() {
+      _activeLocale = newLocale;
+    });
+    widget.audioService.setLocale(newLocale);
+    await SessionService.setPreferredLocale(newLocale);
+
+    try {
+      final rows = await _db.select(_db.collectorProfile).get();
+      if (rows.isNotEmpty) {
+        await (_db.update(_db.collectorProfile)
+              ..where((p) => p.collectorId.equals(rows.first.collectorId)))
+            .write(CollectorProfileCompanion(preferredLanguage: Value(newLocale)));
+      }
+    } catch (_) {}
+
+    widget.onLocaleChanged?.call(newLocale);
+    if (!mounted) return;
+    try {
+      ProviderScope.containerOf(context, listen: false)
+          .read(appLocaleProvider.notifier)
+          .state = Locale(newLocale);
+    } catch (_) {}
   }
 
   Future<void> _initConnectivityAndPending() async {
@@ -142,7 +269,9 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
   @override
   void dispose() {
     _syncSub?.cancel();
+    _pickupRealtimeChannel?.unsubscribe();
     _syncEngine?.dispose();
+    _fallbackPickupNotifier?.dispose();
     if (_ownsDb) {
       _db.close();
     }
@@ -155,22 +284,30 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
     setState(() {
       _currentIndex = index;
     });
-    widget.audioService.speakPrompt(_tabPromptKeys[index]);
+    unawaited(widget.audioService.speakPrompt(_tabPromptKeys[index]));
   }
 
   String get _appBarTitle {
-    final locale = widget.initialLocale;
+    final locale = _activeLocale;
     switch (_currentIndex) {
       case 0:
         return locale == 'mr' ? 'माल जोडा' : (locale == 'hi' ? 'माल जोड़ें' : 'Add Lot');
       case 1:
-        return locale == 'mr' ? 'आजचे दर फलक' : (locale == 'hi' ? 'आज का भाव' : 'Price Board');
+        return locale == 'mr'
+            ? 'आजचे दर फलक'
+            : (locale == 'hi' ? 'आज का भाव' : 'Price Board');
       case 2:
-        return locale == 'mr' ? 'माझी कमाई' : (locale == 'hi' ? 'मेरी कमाई' : 'Earnings & Lots');
+        return locale == 'mr'
+            ? 'माझी कमाई'
+            : (locale == 'hi' ? 'मेरी कमाई' : 'Earnings & Lots');
       case 3:
         return locale == 'mr'
             ? 'सुरक्षा नियम'
             : (locale == 'hi' ? 'सुरक्षा नियम' : 'Safety Guidance');
+      case 4:
+        return locale == 'mr'
+            ? 'माझे प्रोफाइल'
+            : (locale == 'hi' ? 'मेरी प्रोफ़ाइल' : 'Profile');
       default:
         return locale == 'en' ? 'Kabadiwala Connect' : 'कबाडीवाला कनेक्ट';
     }
@@ -178,7 +315,7 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
 
   @override
   Widget build(BuildContext context) {
-    final locale = widget.initialLocale;
+    final locale = _activeLocale;
     final isMr = locale == 'mr';
     final isHi = locale == 'hi';
 
@@ -211,9 +348,11 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
               children: [
                 const Icon(Icons.exit_to_app_rounded, color: AppTheme.dangerRed, size: 28),
                 const SizedBox(width: 8),
-                Text(
-                  exitTitle,
-                  style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 18),
+                Flexible(
+                  child: Text(
+                    exitTitle,
+                    style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 18),
+                  ),
                 ),
               ],
             ),
@@ -243,23 +382,57 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
         appBar: AppBar(
           title: Text(
             _appBarTitle,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: const TextStyle(fontWeight: FontWeight.w900),
           ),
           actions: [
+            // Reactive Language Switcher (TC-A02)
+            PopupMenuButton<String>(
+              key: const Key('shell_language_switcher'),
+              tooltip: 'Switch Language',
+              onSelected: _handleLocaleChange,
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: 'mr', child: Text('मराठी (Marathi)')),
+                PopupMenuItem(value: 'hi', child: Text('हिंदी (Hindi)')),
+                PopupMenuItem(value: 'en', child: Text('English')),
+              ],
+              child: Container(
+                margin: const EdgeInsets.symmetric(vertical: 10),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  color: AppTheme.greenGoEarnLight,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: AppTheme.greenGoEarn.withValues(alpha: 0.4)),
+                ),
+                child: Text(
+                  locale == 'mr' ? 'मरा' : (locale == 'hi' ? 'हिं' : 'EN'),
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w900,
+                    color: AppTheme.greenGoEarn,
+                  ),
+                ),
+              ),
+            ),
             IconButton(
               key: const Key('btn_doorstep_pickups'),
-              tooltip: locale == 'mr'
+              tooltip: isMr
                   ? 'घरपोच पिकअप विनंत्या'
-                  : (locale == 'hi' ? 'घर से पिकअप' : 'Doorstep Pickups'),
-              icon: const Icon(Icons.two_wheeler_rounded, color: AppTheme.greenGoEarn, size: 28),
-              onPressed: () => _checkDoorstepPickups(context, locale),
+                  : (isHi ? 'घर से पिकअप' : 'Doorstep Pickups'),
+              icon: const Icon(Icons.two_wheeler_rounded, color: AppTheme.greenGoEarn, size: 24),
+              onPressed: () {
+                if (context.mounted) {
+                  _checkDoorstepPickups(context, locale);
+                }
+              },
             ),
             IconButton(
               key: const Key('btn_open_privacy_screen'),
-              tooltip: locale == 'mr'
+              tooltip: isMr
                   ? 'गोपनीयता व सुरक्षा'
-                  : (locale == 'hi' ? 'गोपनीयता एवं सुरक्षा' : 'Privacy & Security'),
-              icon: const Icon(Icons.privacy_tip_outlined, color: AppTheme.greenGoEarn, size: 26),
+                  : (isHi ? 'गोपनीयता एवं सुरक्षा' : 'Privacy & Security'),
+              icon: const Icon(Icons.privacy_tip_outlined, color: AppTheme.greenGoEarn, size: 24),
               onPressed: () {
                 Navigator.push(
                   context,
@@ -273,20 +446,20 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
                 );
               },
             ),
-            // Persistent speaker button on every screen
             SpeakerButton(
               promptKey: _tabPromptKeys[_currentIndex],
               audioService: widget.audioService,
-              tooltip: 'या स्क्रीनबद्दल माहिती ऐका',
+              tooltip: isMr
+                  ? 'या स्क्रीनबद्दल माहिती ऐका'
+                  : (isHi ? 'इस स्क्रीन के बारे में सुनें' : 'Listen Screen Info'),
             ),
-            const SizedBox(width: 8),
+            const SizedBox(width: 4),
           ],
         ),
         body: SafeArea(
           child: Column(
             children: [
               DemoBannerWidget(locale: locale),
-              // Connectivity & sync queue badge
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
                 child: SyncStatusBadge(
@@ -297,9 +470,8 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
                   onTapSync: () async {
                     setState(() {
                       _isOnline = true;
-                      _pendingCount = 0;
                     });
-                    HapticService.mediumImpact();
+                    unawaited(HapticService.mediumImpact());
                     try {
                       if (_syncEngine != null) {
                         await _syncEngine!.triggerSync();
@@ -318,6 +490,7 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
                     _buildPriceBoardTab(context, locale),
                     _buildEarningsTab(context, locale),
                     _buildSafetyTab(context, locale),
+                    _buildProfileTab(context, locale),
                   ],
                 ),
               ),
@@ -333,28 +506,33 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
             onTap: _onTabSelected,
             items: [
               BottomNavigationBarItem(
-                icon: const Icon(Icons.add_box_rounded, size: 30, key: Key('nav_add_lot')),
-                activeIcon: const Icon(Icons.add_box, size: 32, key: Key('nav_add_lot')),
-                label: locale == 'mr' ? 'माल जोडा' : (locale == 'hi' ? 'माल जोड़ें' : 'Add Lot'),
+                icon: const Icon(Icons.add_box_rounded, size: 28, key: Key('nav_add_lot')),
+                activeIcon: const Icon(Icons.add_box, size: 30, key: Key('nav_add_lot')),
+                label: isMr ? 'माल जोडा' : (isHi ? 'माल जोड़ें' : 'Add Lot'),
               ),
               BottomNavigationBarItem(
-                icon:
-                    const Icon(Icons.currency_rupee_rounded, size: 30, key: Key('nav_price_board')),
+                icon: const Icon(Icons.currency_rupee_rounded,
+                    size: 28, key: Key('nav_price_board')),
                 activeIcon:
-                    const Icon(Icons.monetization_on, size: 32, key: Key('nav_price_board')),
-                label: locale == 'mr' ? 'दर फलक' : (locale == 'hi' ? 'भाव सूची' : 'Price Board'),
+                    const Icon(Icons.monetization_on, size: 30, key: Key('nav_price_board')),
+                label: isMr ? 'दर फलक' : (isHi ? 'भाव सूची' : 'Price Board'),
               ),
               BottomNavigationBarItem(
                 icon: const Icon(Icons.account_balance_wallet_outlined,
-                    size: 30, key: Key('nav_earnings')),
+                    size: 28, key: Key('nav_earnings')),
                 activeIcon:
-                    const Icon(Icons.account_balance_wallet, size: 32, key: Key('nav_earnings')),
-                label: locale == 'mr' ? 'कमाई' : (locale == 'hi' ? 'कमाई' : 'Earnings'),
+                    const Icon(Icons.account_balance_wallet, size: 30, key: Key('nav_earnings')),
+                label: isMr ? 'कमाई' : (isHi ? 'कमाई' : 'Earnings'),
               ),
               BottomNavigationBarItem(
-                icon: const Icon(Icons.shield_outlined, size: 30, key: Key('nav_safety')),
-                activeIcon: const Icon(Icons.shield, size: 32, key: Key('nav_safety')),
-                label: locale == 'mr' ? 'सुरक्षा' : (locale == 'hi' ? 'सुरक्षा' : 'Safety'),
+                icon: const Icon(Icons.shield_outlined, size: 28, key: Key('nav_safety')),
+                activeIcon: const Icon(Icons.shield, size: 30, key: Key('nav_safety')),
+                label: isMr ? 'सुरक्षा' : (isHi ? 'सुरक्षा' : 'Safety'),
+              ),
+              BottomNavigationBarItem(
+                icon: const Icon(Icons.person_outline_rounded, size: 28, key: Key('nav_profile')),
+                activeIcon: const Icon(Icons.person_rounded, size: 30, key: Key('nav_profile')),
+                label: isMr ? 'प्रोफाइल' : (isHi ? 'प्रोफ़ाइल' : 'Profile'),
               ),
             ],
           ),
@@ -363,9 +541,7 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
     );
   }
 
-  // ---------------------------------------------------------------------------
-  // Tab 1: Add Lot (माल जोडा)
-  // ---------------------------------------------------------------------------
+  // Child Tab Builders (nested AppBars disabled cleanly inside shell)
   Widget _buildAddLotTab(BuildContext context, String locale) {
     return AddLotScreen(
       audioService: widget.audioService,
@@ -373,24 +549,21 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
       priceRepository: _priceRepo,
       collectorId: _activeCollectorId,
       locale: locale,
+      showAppBar: false,
     );
   }
 
-  // ---------------------------------------------------------------------------
-  // Tab 2: Price Board (दर फलक)
-  // ---------------------------------------------------------------------------
   Widget _buildPriceBoardTab(BuildContext context, String locale) {
     return PriceBoardScreen(
       audioService: widget.audioService,
       priceRepository: _priceRepo,
+      district: _operatingDistrict,
       locale: locale,
-      enableLiveStream: !WidgetsBinding.instance.runtimeType.toString().contains('Test'),
+      enableLiveStream: !_isTestEnv,
+      showAppBar: false,
     );
   }
 
-  // ---------------------------------------------------------------------------
-  // Tab 3: Earnings (कमाई)
-  // ---------------------------------------------------------------------------
   Widget _buildEarningsTab(BuildContext context, String locale) {
     return EarningsScreen(
       db: _db,
@@ -398,102 +571,164 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
       ledgerRepository: _ledgerRepo,
       collectorId: _activeCollectorId,
       locale: locale,
+      showAppBar: false,
+    );
+  }
+
+  Widget _buildSafetyTab(BuildContext context, String locale) {
+    return SafetyScreen(
+      locale: locale,
+      showAppBar: false,
+    );
+  }
+
+  Widget _buildProfileTab(BuildContext context, String locale) {
+    return ProfileScreen(
+      db: _db,
+      audioService: widget.audioService,
+      locale: locale,
+      onLocaleChanged: _handleLocaleChange,
+      showAppBar: false,
     );
   }
 
   // ---------------------------------------------------------------------------
-  // Tab 4: Safety (सुरक्षा)
+  // Live Doorstep Citizen Pickup Dispatch via pickupDispatchProvider
   // ---------------------------------------------------------------------------
-  Widget _buildSafetyTab(BuildContext context, String locale) {
-    return SafetyScreen(locale: locale);
+  Future<void> _checkDoorstepPickups(BuildContext context, String locale) async {
+    final notifier = _resolvePickupNotifier();
+
+    final loc = await const LocationService().getCurrentOrFallbackLocation();
+    final queryLat = loc.latitude != 0.0 ? loc.latitude : 19.0760;
+    final queryLng = loc.longitude != 0.0 ? loc.longitude : 72.8777;
+
+    final nearby = await notifier.fetchNearbyPickups(
+      lat: queryLat,
+      lng: queryLng,
+      radiusMeters: 15000.0,
+      playAudioAlert: false,
+    );
+
+    if (!mounted || !context.mounted) return;
+
+    final target = notifier.currentState.activePickup ??
+        (nearby.isNotEmpty ? nearby.first : null);
+    if (target == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            locale == 'mr'
+                ? 'सध्या जवळपास नवीन घरपोच पिकअप विनंत्या नाहीत.'
+                : (locale == 'hi'
+                    ? 'अभी आसपास कोई नई पिकअप रिक्वेस्ट नहीं है।'
+                    : 'No nearby doorstep pickup requests right now.'),
+          ),
+          backgroundColor: AppTheme.textHighContrast,
+          duration: const Duration(seconds: 3),
+        ),
+      );
+      return;
+    }
+
+    await _showPickupAlertDialog(context, locale, target);
   }
 
-  // ---------------------------------------------------------------------------
-  // Doorstep Citizen Pickup Workflow
-  // ---------------------------------------------------------------------------
-  PickupRequestDto? _activePickup;
+  Future<void> _showPickupAlertDialog(
+    BuildContext context,
+    String locale,
+    PickupRequestDto initialPickup,
+  ) async {
+    final notifier = _resolvePickupNotifier();
+    _isPickupDialogOpen = true;
+    var dialogPickup = initialPickup;
 
-  Future<void> _checkDoorstepPickups(BuildContext context, String locale) async {
-    final pickup = _activePickup ??
-        PickupRequestDto(
-          id: 'demo-pickup-01',
-          publicCode: 'PR-MH-2026-A1B2C',
-          status: 'CREATED',
-          categories: const ['CABLES', 'BATTERIES'],
-          photoUrls: const [],
-          addressText: locale == 'mr'
-              ? 'कॅम्प रोड, अमरावती (1.2 किमी दूर)'
-              : 'Camp Road, Amravati (1.2 km away)',
-          latitude: 20.9320,
-          longitude: 77.7523,
-          estimatedDistanceKm: 1.2,
-          createdAt: DateTime.now(),
-        );
-
-    await showDialog(
-      context: context,
-      builder: (dialogCtx) => StatefulBuilder(
-        builder: (ctx, setDialogState) {
-          return PickupAlertDialog(
-            pickup: _activePickup ?? pickup,
-            audioService: widget.audioService,
-            locale: locale,
-            onAccept: () {
-              setDialogState(() {
-                _activePickup = PickupRequestDto(
-                  id: pickup.id,
-                  publicCode: pickup.publicCode,
-                  status: 'ACCEPTED',
-                  categories: pickup.categories,
-                  photoUrls: pickup.photoUrls,
-                  addressText: pickup.addressText,
-                  latitude: pickup.latitude,
-                  longitude: pickup.longitude,
-                  estimatedDistanceKm: pickup.estimatedDistanceKm,
-                  assignedCollectorId: _activeCollectorId,
-                  createdAt: pickup.createdAt,
+    try {
+      await showDialog(
+        context: context,
+        builder: (dialogCtx) => StatefulBuilder(
+          builder: (ctx, setDialogState) {
+            return PickupAlertDialog(
+              pickup: dialogPickup,
+              audioService: widget.audioService,
+              locale: locale,
+              onAccept: () async {
+                await notifier.acceptPickup(dialogPickup);
+                setDialogState(() {
+                  dialogPickup = notifier.currentState.activePickup ??
+                      PickupRequestDto(
+                        id: dialogPickup.id,
+                        publicCode: dialogPickup.publicCode,
+                        status: 'ACCEPTED',
+                        categories: dialogPickup.categories,
+                        photoUrls: dialogPickup.photoUrls,
+                        addressText: dialogPickup.addressText,
+                        latitude: dialogPickup.latitude,
+                        longitude: dialogPickup.longitude,
+                        estimatedDistanceKm: dialogPickup.estimatedDistanceKm,
+                        assignedCollectorId: _activeCollectorId,
+                        citizenPhone: dialogPickup.citizenPhone,
+                        weightCategory: dialogPickup.weightCategory,
+                        preferredTimeSlot: dialogPickup.preferredTimeSlot,
+                        createdAt: dialogPickup.createdAt,
+                      );
+                });
+              },
+              onDecline: () {
+                notifier.dismissAlert(dialogPickup.id);
+                Navigator.pop(dialogCtx);
+                widget.audioService.speak(
+                  locale == 'mr'
+                      ? 'पिकअप नाकारले आहे.'
+                      : (locale == 'hi' ? 'पिकअप अस्वीकार किया गया।' : 'Pickup declined.'),
+                  localeOverride: locale,
                 );
-              });
-              setState(() {});
-            },
-            onDecline: () {
-              Navigator.pop(dialogCtx);
-              widget.audioService.speak(
-                locale == 'mr' ? 'पिकअप नाकारले आहे.' : 'Pickup declined.',
-                localeOverride: locale,
-              );
-            },
-            onArrived: () {
-              Navigator.pop(dialogCtx);
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => Scaffold(
-                    appBar: AppBar(
-                      title: Text(locale == 'mr' ? 'घरपोच संकलन' : 'Doorstep Collection'),
-                    ),
-                    body: AddLotScreen(
-                      audioService: widget.audioService,
-                      lotRepository: widget.lotRepository ?? LotRepository(_db),
-                      priceRepository: _priceRepo,
-                      locale: locale,
-                      initialCategory:
-                          pickup.categories.isNotEmpty ? pickup.categories.first : 'CABLES',
-                      initialPublicCode: pickup.publicCode,
-                      onLotSaved: (tx) {
-                        setState(() {
-                          _activePickup = null;
-                        });
-                        Navigator.pop(context);
-                      },
+              },
+              onArrived: () async {
+                await notifier.markArrived(dialogPickup.id);
+                if (!dialogCtx.mounted || !context.mounted) return;
+                Navigator.pop(dialogCtx);
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => Scaffold(
+                      appBar: AppBar(
+                        title: Text(
+                          locale == 'mr'
+                              ? 'घरपोच संकलन'
+                              : (locale == 'hi' ? 'डोरस्टेप कलेक्शन' : 'Doorstep Collection'),
+                        ),
+                      ),
+                      body: AddLotScreen(
+                        audioService: widget.audioService,
+                        lotRepository: widget.lotRepository ?? LotRepository(_db),
+                        priceRepository: _priceRepo,
+                        collectorId: _activeCollectorId,
+                        locale: locale,
+                        showAppBar: false,
+                        initialCategory: dialogPickup.categories.isNotEmpty
+                            ? dialogPickup.categories.first
+                            : 'PCB',
+                        initialPublicCode: dialogPickup.publicCode,
+                        initialPhotoUrl: dialogPickup.photoUrls.isNotEmpty
+                            ? dialogPickup.photoUrls.first
+                            : null,
+                        onLotSaved: (tx) async {
+                          await notifier.completePickup(dialogPickup.id, lotId: tx.lotId);
+                          if (context.mounted) {
+                            Navigator.pop(context);
+                          }
+                        },
+                      ),
                     ),
                   ),
-                ),
-              );
-            },
-          );
-        },
-      ),
-    );
+                );
+              },
+            );
+          },
+        ),
+      );
+    } finally {
+      _isPickupDialogOpen = false;
+    }
   }
 }

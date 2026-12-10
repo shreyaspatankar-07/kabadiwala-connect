@@ -11,6 +11,7 @@ class PickupRequestDto {
   final double? estimatedDistanceKm;
   final String? assignedCollectorId;
   final String? citizenPhone;
+  final String? weightCategory;
   final String? preferredTimeSlot;
   final DateTime createdAt;
 
@@ -26,6 +27,7 @@ class PickupRequestDto {
     this.estimatedDistanceKm,
     this.assignedCollectorId,
     this.citizenPhone,
+    this.weightCategory,
     this.preferredTimeSlot,
     required this.createdAt,
   });
@@ -44,9 +46,11 @@ class PickupRequestDto {
       estimatedDistanceKm: (json['estimated_distance_km'] as num?)?.toDouble(),
       assignedCollectorId: json['assigned_collector_id']?.toString(),
       citizenPhone: json['citizen_phone']?.toString() ?? json['phone']?.toString(),
+      weightCategory:
+          json['weight_category']?.toString() ?? json['weightCategory']?.toString(),
       preferredTimeSlot: json['preferred_time_slot']?.toString() ?? json['timeSlot']?.toString(),
       createdAt: json['created_at'] != null
-          ? DateTime.parse(json['created_at'].toString())
+          ? DateTime.tryParse(json['created_at'].toString()) ?? DateTime.now()
           : DateTime.now(),
     );
   }
@@ -64,6 +68,7 @@ class PickupRequestDto {
       'estimated_distance_km': estimatedDistanceKm,
       'assigned_collector_id': assignedCollectorId,
       'citizen_phone': citizenPhone,
+      'weight_category': weightCategory,
       'preferred_time_slot': preferredTimeSlot,
       'created_at': createdAt.toIso8601String(),
     };

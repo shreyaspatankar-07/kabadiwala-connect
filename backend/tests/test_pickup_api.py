@@ -27,9 +27,13 @@ async def test_pickup_full_lifecycle(
         "lng": citizen_lng,
         "address": "Camp Road, Amravati, Maharashtra",
         "categories": ["CABLES", "BATTERIES", "PCB"],
-        "photos": ["https://images.unsplash.com/photo-cables.jpg"],
+        "photos": [
+            "https://images.unsplash.com/photo-cables.jpg",
+            "https://images.unsplash.com/photo-batteries.jpg",
+        ],
         "phone": "+919876543210",
         "otp": "123456",
+        "weight_category": "medium",
         "preferred_time_slot": "Morning 9 AM - 12 PM",
     }
     create_resp = await async_client.post("/api/v1/pickup/create", json=create_payload)
@@ -41,6 +45,9 @@ async def test_pickup_full_lifecycle(
     request_id = created_data["id"]
     assert public_code.startswith("PR-MH-")
     assert "CABLES" in created_data["categories"]
+    assert len(created_data["photo_urls"]) == 2
+    assert created_data["weight_category"] == "medium"
+    assert created_data["preferred_time_slot"] == "Morning 9 AM - 12 PM"
 
     # 2. Citizen tracks their request
     track_resp = await async_client.get(f"/api/v1/pickup/track/{public_code}")

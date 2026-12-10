@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'core/audio/audio_service.dart';
 import 'core/auth/session_service.dart';
+import 'core/config/app_config.dart';
 import 'core/theme/app_theme.dart';
 import 'data/local_database.dart';
 import 'l10n/app_localizations.dart';
@@ -27,8 +29,18 @@ final audioServiceProvider = Provider<AudioFeedbackService>((ref) {
   return service;
 });
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  if (AppConfig.isSupabaseConfigured) {
+    try {
+      await Supabase.initialize(
+        url: AppConfig.supabaseUrl,
+        publishableKey: AppConfig.supabaseAnonKey,
+      );
+    } catch (e) {
+      debugPrint('[Main] Supabase init skipped/failed: $e');
+    }
+  }
   runApp(
     const ProviderScope(
       child: KabadiwalaCollectorApp(),
@@ -131,6 +143,10 @@ class _KabadiwalaCollectorAppState extends ConsumerState<KabadiwalaCollectorApp>
         audioService: audioService,
         profile: _existingProfile!,
         initialLocale: activeLocale.languageCode,
+        onLocaleChanged: (newLocale) {
+          ref.read(appLocaleProvider.notifier).state = Locale(newLocale);
+          audioService.setLocale(newLocale);
+        },
       );
     } else {
       homeWidget = LanguageSelectionScreen(

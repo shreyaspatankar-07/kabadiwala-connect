@@ -147,6 +147,7 @@ class PriceBoardScreen extends StatefulWidget {
     this.locale = 'mr',
     this.forcedRecordedAt, // For testing cache staleness
     this.enableLiveStream = true,
+    this.showAppBar = true,
   });
 
   final AudioFeedbackService audioService;
@@ -155,6 +156,7 @@ class PriceBoardScreen extends StatefulWidget {
   final String locale;
   final DateTime? forcedRecordedAt;
   final bool enableLiveStream;
+  final bool showAppBar;
 
   @override
   State<PriceBoardScreen> createState() => _PriceBoardScreenState();
@@ -217,12 +219,15 @@ class _PriceBoardScreenState extends State<PriceBoardScreen> {
   void _applyPrices(List<CachedPrice> prices) {
     final map = <String, CachedPrice>{};
     DateTime? latest;
-    // Pass 1: exact target district match
+    // Pass 1: exact target district match (prefer newer or server_sync when same second)
     for (final p in prices) {
       final canonical = PriceRepository.normalizeCategory(p.category);
       final isTargetDistrict = p.district.toLowerCase() == _selectedDistrict.toLowerCase();
       if (isTargetDistrict) {
-        if (!map.containsKey(canonical) || p.recordedAt.isAfter(map[canonical]!.recordedAt)) {
+        final existing = map[canonical];
+        if (existing == null ||
+            p.recordedAt.isAfter(existing.recordedAt) ||
+            (p.source == 'server_sync' && !p.recordedAt.isBefore(existing.recordedAt))) {
           map[canonical] = p;
         }
       }
@@ -230,12 +235,15 @@ class _PriceBoardScreenState extends State<PriceBoardScreen> {
         latest = p.recordedAt;
       }
     }
-    // Pass 2: any newer synced benchmark rates from server override local seed rates
+    // Pass 2: fallback / newer server_sync rates across districts
     for (final p in prices) {
       final canonical = PriceRepository.normalizeCategory(p.category);
-      if (!map.containsKey(canonical)) {
+      final existing = map[canonical];
+      if (existing == null) {
         map[canonical] = p;
-      } else if (p.recordedAt.isAfter(map[canonical]!.recordedAt) && p.source == 'server_sync') {
+      } else if (p.source == 'server_sync' &&
+          existing.source != 'server_sync' &&
+          !p.recordedAt.isBefore(existing.recordedAt)) {
         map[canonical] = p;
       }
     }
@@ -315,21 +323,83 @@ class _PriceBoardScreenState extends State<PriceBoardScreen> {
 
   bool get _isCacheStale => PriceRepository.isCacheStale(_lastCacheTime);
 
+  Future<void> _refreshPricesFromServer() async {
+    if (_isRefreshing) return;
+    setState(() => _isRefreshing = true);
+    await HapticService.selectionClick();
+    final ok = await widget.priceRepository?.fetchLatestPricesFromServer();
+    if (mounted && widget.priceRepository != null) {
+      final all =
+          await widget.priceRepository!.db.select(widget.priceRepository!.db.cachedPrices).get();
+      if (all.isNotEmpty && mounted) {
+        _applyPrices(all);
+      }
+    }
+    if (mounted) {
+      setState(() => _isRefreshing = false);
+      final isHi = widget.locale == 'hi';
+      final isEn = widget.locale == 'en';
+      final msg = ok == true
+          ? (isEn
+              ? 'Latest market rates updated'
+              : (isHi ? 'ताज़ा भाव अपडेट हो गए' : 'नवीन बाजार भाव अपडेट झाले'))
+          : (isEn
+              ? 'Offline mode: showing cached rates'
+              : (isHi ? 'ऑफलाइन मोड: सेव्ह केलेले भाव' : 'ऑफलाइन मोड: सेव्ह केलेले दर'));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(msg, style: const TextStyle(fontWeight: FontWeight.bold)),
+          backgroundColor: ok == true ? AppTheme.greenGoEarn : AppTheme.yellowPending,
+          duration: const Duration(seconds: 2),
+        ),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final isHi = widget.locale == 'hi';
+    final isEn = widget.locale == 'en';
+
+    final bodyContent = SafeArea(
+      child: Column(
+        children: [
+          // 1. Amber Staleness Warning Banner (if cache older than 3 days)
+          if (_isCacheStale) _buildStalenessBanner(isHi, isEn),
+
+          // 2. District & Cache status indicator (overflow-safe)
+          _buildDistrictHeader(isHi, isEn),
+
+          // 3. Category Grid or Detail View
+          Expanded(
+            child: _selectedCategory == null
+                ? _buildCategoryGrid(isHi, isEn)
+                : _buildDetailView(_activeDetailCategory, isHi, isEn),
+          ),
+        ],
+      ),
+    );
+
+    if (!widget.showAppBar) {
+      return Container(
+        color: AppTheme.backgroundLight,
+        child: bodyContent,
+      );
+    }
 
     return Scaffold(
       backgroundColor: AppTheme.backgroundLight,
       appBar: AppBar(
         title: Text(
-          isHi ? 'सरकारी दर फलक' : 'सरकारी दर फलक (Price Board)',
+          isEn
+              ? 'Govt. Benchmark Price Board'
+              : (isHi ? 'सरकारी दर फलक' : 'सरकारी दर फलक'),
           style: const TextStyle(fontWeight: FontWeight.w900),
         ),
         actions: [
           IconButton(
             key: const Key('btn_refresh_prices'),
-            tooltip: isHi ? 'दर अपडेट करें' : 'दर अपडेट करा',
+            tooltip: isEn ? 'Refresh Rates' : (isHi ? 'दर अपडेट करें' : 'दर अपडेट करा'),
             icon: _isRefreshing
                 ? const SizedBox(
                     width: 20,
@@ -337,35 +407,7 @@ class _PriceBoardScreenState extends State<PriceBoardScreen> {
                     child: CircularProgressIndicator(strokeWidth: 2, color: AppTheme.greenGoEarn),
                   )
                 : const Icon(Icons.refresh_rounded, color: AppTheme.greenGoEarn),
-            onPressed: _isRefreshing
-                ? null
-                : () async {
-                    setState(() => _isRefreshing = true);
-                    await HapticService.selectionClick();
-                    final ok = await widget.priceRepository?.fetchLatestPricesFromServer();
-                    if (mounted && widget.priceRepository != null) {
-                      final all = await widget.priceRepository!.db
-                          .select(widget.priceRepository!.db.cachedPrices)
-                          .get();
-                      if (all.isNotEmpty && mounted) {
-                        _applyPrices(all);
-                      }
-                    }
-                    if (mounted) {
-                      setState(() => _isRefreshing = false);
-                      final msg = ok == true
-                          ? (isHi ? 'ताज़ा भाव अपडेट हो गए' : 'नवीन बाजार भाव अपडेट झाले')
-                          : (isHi ? 'ऑफलाइन मोड: सेव्ह केलेले भाव' : 'ऑफलाइन मोड: सेव्ह केलेले दर');
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(msg, style: const TextStyle(fontWeight: FontWeight.bold)),
-                          backgroundColor:
-                              ok == true ? AppTheme.greenGoEarn : AppTheme.yellowPending,
-                          duration: const Duration(seconds: 2),
-                        ),
-                      );
-                    }
-                  },
+            onPressed: _isRefreshing ? null : _refreshPricesFromServer,
           ),
           SpeakerButton(
             audioService: widget.audioService,
@@ -374,31 +416,14 @@ class _PriceBoardScreenState extends State<PriceBoardScreen> {
           const SizedBox(width: 8),
         ],
       ),
-      body: SafeArea(
-        child: Column(
-          children: [
-            // 1. Amber Staleness Warning Banner (if cache older than 3 days)
-            if (_isCacheStale) _buildStalenessBanner(isHi),
-
-            // 2. District & Cache status indicator
-            _buildDistrictHeader(isHi),
-
-            // 3. Category Grid or Detail View
-            Expanded(
-              child: _selectedCategory == null
-                  ? _buildCategoryGrid(isHi)
-                  : _buildDetailView(_activeDetailCategory, isHi),
-            ),
-          ],
-        ),
-      ),
+      body: bodyContent,
     );
   }
 
   // ---------------------------------------------------------------------------
   // Staleness Warning Banner
   // ---------------------------------------------------------------------------
-  Widget _buildStalenessBanner(bool isHi) {
+  Widget _buildStalenessBanner(bool isHi, bool isEn) {
     return Container(
       key: const Key('amber_staleness_banner'),
       margin: const EdgeInsets.fromLTRB(16, 8, 16, 4),
@@ -414,9 +439,11 @@ class _PriceBoardScreenState extends State<PriceBoardScreen> {
           const SizedBox(width: 10),
           Expanded(
             child: Text(
-              isHi
-                  ? 'दर ३ दिन से पुराने हैं। इंटरनेट चालू होने पर अपडेट होंगे।'
-                  : 'दर ३ दिवसांपेक्षा जुने आहेत. इंटरनेट सुरू झाल्यावर अपडेट होतील.',
+              isEn
+                  ? 'Rates are older than 3 days. They will refresh once internet is available.'
+                  : (isHi
+                      ? 'दर ३ दिन से पुराने हैं। इंटरनेट चालू होने पर अपडेट होंगे।'
+                      : 'दर ३ दिवसांपेक्षा जुने आहेत. इंटरनेट सुरू झाल्यावर अपडेट होतील.'),
               style: const TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.w800,
@@ -430,91 +457,137 @@ class _PriceBoardScreenState extends State<PriceBoardScreen> {
   }
 
   // ---------------------------------------------------------------------------
-  // District & Cache Header
+  // District & Cache Header (RenderFlex overflow-safe)
   // ---------------------------------------------------------------------------
-  Widget _buildDistrictHeader(bool isHi) {
+  Widget _buildDistrictHeader(bool isHi, bool isEn) {
     final daysAgo = DateTime.now().difference(_lastCacheTime).inDays;
     final timeLabel = daysAgo == 0
-        ? (isHi ? 'आज अपडेट झाले' : 'आज अपडेट झाले')
-        : (isHi ? '$daysAgo दिन पूर्व' : '$daysAgo दिवसांपूर्वी');
+        ? (isEn ? 'Updated today' : (isHi ? 'आज अपडेट हुआ' : 'आज अपडेट झाले'))
+        : (isEn
+            ? '$daysAgo days ago'
+            : (isHi ? '$daysAgo दिन पूर्व' : '$daysAgo दिवसांपूर्वी'));
+
+    final districtPrefix = isEn ? 'District' : (isHi ? 'जिला' : 'जिल्हा');
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          PopupMenuButton<String>(
-            key: const Key('price_board_district_picker'),
-            tooltip: 'जिल्हा निवडा / Select District',
-            onSelected: (dist) {
-              HapticService.selectionClick();
-              setState(() {
-                _selectedDistrict = dist;
-              });
-              _subscribePrices();
-            },
-            itemBuilder: (context) => kAvailableDistricts.map((d) {
-              return PopupMenuItem<String>(
-                value: d,
+          Flexible(
+            flex: 3,
+            child: PopupMenuButton<String>(
+              key: const Key('price_board_district_picker'),
+              tooltip: isEn
+                  ? 'Select District'
+                  : (isHi ? 'जिला चुनें' : 'जिल्हा निवडा'),
+              onSelected: (dist) {
+                HapticService.selectionClick();
+                setState(() {
+                  _selectedDistrict = dist;
+                });
+                _subscribePrices();
+              },
+              itemBuilder: (context) => kAvailableDistricts.map((d) {
+                return PopupMenuItem<String>(
+                  value: d,
+                  child: Row(
+                    children: [
+                      Icon(
+                        _selectedDistrict == d
+                            ? Icons.check_circle_rounded
+                            : Icons.location_city_rounded,
+                        color: _selectedDistrict == d ? AppTheme.greenGoEarn : AppTheme.textMuted,
+                        size: 20,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          d,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontWeight: _selectedDistrict == d ? FontWeight.w900 : FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              }).toList(),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: AppTheme.greenGoEarn, width: 1.5),
+                ),
                 child: Row(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(
-                      _selectedDistrict == d
-                          ? Icons.check_circle_rounded
-                          : Icons.location_city_rounded,
-                      color: _selectedDistrict == d ? AppTheme.greenGoEarn : AppTheme.textMuted,
-                      size: 20,
+                    const Icon(Icons.location_on_rounded, color: AppTheme.greenGoEarn, size: 18),
+                    const SizedBox(width: 4),
+                    Flexible(
+                      child: Text(
+                        '$districtPrefix: $_selectedDistrict',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w900,
+                          color: AppTheme.textHighContrast,
+                        ),
+                      ),
                     ),
-                    const SizedBox(width: 10),
-                    Text(d,
-                        style: TextStyle(
-                            fontWeight:
-                                _selectedDistrict == d ? FontWeight.w900 : FontWeight.w600)),
+                    const SizedBox(width: 2),
+                    const Icon(Icons.arrow_drop_down_rounded, color: AppTheme.greenGoEarn, size: 22),
                   ],
                 ),
-              );
-            }).toList(),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: AppTheme.greenGoEarn, width: 1.5),
-              ),
-              child: Row(
-                children: [
-                  const Icon(Icons.location_on_rounded, color: AppTheme.greenGoEarn, size: 20),
-                  const SizedBox(width: 4),
-                  Text(
-                    'जिल्हा: $_selectedDistrict',
-                    style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w900,
-                        color: AppTheme.textHighContrast),
-                  ),
-                  const SizedBox(width: 4),
-                  const Icon(Icons.arrow_drop_down_rounded, color: AppTheme.greenGoEarn, size: 22),
-                ],
               ),
             ),
           ),
-          Row(
-            children: [
-              Icon(
-                _isCacheStale ? Icons.history_rounded : Icons.check_circle_outline_rounded,
-                color: _isCacheStale ? AppTheme.yellowPending : AppTheme.greenGoEarn,
-                size: 16,
-              ),
-              const SizedBox(width: 4),
-              Text(
-                timeLabel,
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  color: _isCacheStale ? AppTheme.yellowPending : AppTheme.textMuted,
+          const SizedBox(width: 8),
+          Expanded(
+            flex: 2,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                Icon(
+                  _isCacheStale ? Icons.history_rounded : Icons.check_circle_outline_rounded,
+                  color: _isCacheStale ? AppTheme.yellowPending : AppTheme.greenGoEarn,
+                  size: 16,
                 ),
-              ),
-            ],
+                const SizedBox(width: 4),
+                Flexible(
+                  child: Text(
+                    timeLabel,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: _isCacheStale ? AppTheme.yellowPending : AppTheme.textMuted,
+                    ),
+                  ),
+                ),
+                if (!widget.showAppBar) ...[
+                  const SizedBox(width: 4),
+                  IconButton(
+                    key: const Key('btn_refresh_prices'),
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+                    tooltip: isEn ? 'Refresh Rates' : (isHi ? 'दर अपडेट करें' : 'दर अपडेट करा'),
+                    icon: _isRefreshing
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(
+                                strokeWidth: 2, color: AppTheme.greenGoEarn),
+                          )
+                        : const Icon(Icons.refresh_rounded, color: AppTheme.greenGoEarn, size: 20),
+                    onPressed: _isRefreshing ? null : _refreshPricesFromServer,
+                  ),
+                ],
+              ],
+            ),
           ),
         ],
       ),
@@ -524,7 +597,7 @@ class _PriceBoardScreenState extends State<PriceBoardScreen> {
   // ---------------------------------------------------------------------------
   // 1. Picture Grid of 7 Material Categories
   // ---------------------------------------------------------------------------
-  Widget _buildCategoryGrid(bool isHi) {
+  Widget _buildCategoryGrid(bool isHi, bool isEn) {
     final categories = _displayedCategories;
     return RefreshIndicator(
       onRefresh: () async {
@@ -574,7 +647,7 @@ class _PriceBoardScreenState extends State<PriceBoardScreen> {
             },
             borderRadius: BorderRadius.circular(20),
             child: Container(
-              padding: const EdgeInsets.all(12),
+              padding: const EdgeInsets.all(8),
               decoration: BoxDecoration(
                 color: Colors.white,
                 borderRadius: BorderRadius.circular(20),
@@ -595,55 +668,67 @@ class _PriceBoardScreenState extends State<PriceBoardScreen> {
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Container(
-                        width: 50,
-                        height: 50,
+                        width: 38,
+                        height: 38,
                         decoration: BoxDecoration(
                           color: AppTheme.greenGoEarnLight.withValues(alpha: 0.6),
-                          borderRadius: BorderRadius.circular(14),
+                          borderRadius: BorderRadius.circular(10),
                         ),
-                        child: Icon(cat.icon, color: AppTheme.greenGoEarn, size: 28),
+                        child: Icon(cat.icon, color: AppTheme.greenGoEarn, size: 22),
                       ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: trendColor.withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Row(
-                          children: [
-                            Icon(trendIcon, color: trendColor, size: 16),
-                            const SizedBox(width: 2),
-                            Text(
-                              '${cat.pctChange > 0 ? '+' : ''}${cat.pctChange}%',
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w900,
-                                color: trendColor,
+                      Flexible(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: trendColor.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(trendIcon, color: trendColor, size: 14),
+                              const SizedBox(width: 2),
+                              Flexible(
+                                child: Text(
+                                  '${cat.pctChange > 0 ? '+' : ''}${cat.pctChange}%',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w900,
+                                    color: trendColor,
+                                  ),
+                                ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
                     ],
                   ),
-                  const Spacer(),
+                  const SizedBox(height: 4),
 
                   // Category Title
-                  Text(
-                    cat.localizedName(widget.locale),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w900,
-                      color: AppTheme.textHighContrast,
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.bottomLeft,
+                      child: Text(
+                        cat.localizedName(widget.locale),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w900,
+                          color: AppTheme.textHighContrast,
+                        ),
+                      ),
                     ),
                   ),
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 4),
 
                   // Rate Badge
                   Container(
-                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    padding: const EdgeInsets.symmetric(vertical: 4),
                     decoration: BoxDecoration(
                       color: AppTheme.backgroundLight,
                       borderRadius: BorderRadius.circular(10),
@@ -652,7 +737,7 @@ class _PriceBoardScreenState extends State<PriceBoardScreen> {
                       '₹ ${cat.defaultRate.round()} / kg',
                       textAlign: TextAlign.center,
                       style: const TextStyle(
-                        fontSize: 16,
+                        fontSize: 14,
                         fontWeight: FontWeight.w900,
                         color: AppTheme.greenGoEarn,
                       ),
@@ -670,7 +755,7 @@ class _PriceBoardScreenState extends State<PriceBoardScreen> {
   // ---------------------------------------------------------------------------
   // 2. Detail View with Sparkline, Range Bar, and Speaker Read-out
   // ---------------------------------------------------------------------------
-  Widget _buildDetailView(CategoryBoardItem cat, bool isHi) {
+  Widget _buildDetailView(CategoryBoardItem cat, bool isHi, bool isEn) {
     final sparklinePoints = PriceRepository.generateSparklinePoints(cat.defaultRate);
     final isTrendUp = cat.trend == 'up';
     final isTrendDown = cat.trend == 'down';
@@ -738,7 +823,9 @@ class _PriceBoardScreenState extends State<PriceBoardScreen> {
             child: Column(
               children: [
                 Text(
-                  isHi ? 'आज का सरकारी भाव' : 'आजचा सरकारी प्रमाणित भाव',
+                  isEn
+                      ? "Today's Govt. Certified Rate"
+                      : (isHi ? 'आज का सरकारी भाव' : 'आजचा सरकारी प्रमाणित भाव'),
                   style: const TextStyle(
                       fontSize: 14, fontWeight: FontWeight.w700, color: AppTheme.textMuted),
                 ),
@@ -758,9 +845,9 @@ class _PriceBoardScreenState extends State<PriceBoardScreen> {
                       ),
                     ),
                     const SizedBox(width: 6),
-                    const Text(
-                      '/ किलो (per kg)',
-                      style: TextStyle(
+                    Text(
+                      isEn ? '/ per kg' : '/ किलो (per kg)',
+                      style: const TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w800,
                         color: AppTheme.textMuted,
@@ -783,7 +870,11 @@ class _PriceBoardScreenState extends State<PriceBoardScreen> {
                       Icon(trendIcon, color: trendColor, size: 20),
                       const SizedBox(width: 6),
                       Text(
-                        '७ दिवस कल: ${cat.pctChange > 0 ? '+' : ''}${cat.pctChange}%',
+                        isEn
+                            ? '7-Day Trend: ${cat.pctChange > 0 ? '+' : ''}${cat.pctChange}%'
+                            : (isHi
+                                ? '७ दिन का रुझान: ${cat.pctChange > 0 ? '+' : ''}${cat.pctChange}%'
+                                : '७ दिवस कल: ${cat.pctChange > 0 ? '+' : ''}${cat.pctChange}%'),
                         style: TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.w900,
@@ -813,7 +904,9 @@ class _PriceBoardScreenState extends State<PriceBoardScreen> {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(
-                      isHi ? '३० दिनों का भाव इतिहास' : '३० दिवसांचा भाव इतिहास',
+                      isEn
+                          ? '30-Day Price History'
+                          : (isHi ? '३० दिनों का भाव इतिहास' : '३० दिवसांचा भाव इतिहास'),
                       style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900),
                     ),
                     const Icon(Icons.show_chart_rounded, color: AppTheme.greenGoEarn, size: 24),
@@ -842,7 +935,9 @@ class _PriceBoardScreenState extends State<PriceBoardScreen> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
-                  isHi ? 'रीसायकलर भाव व बाजार मर्यादा' : 'अधिकृत रीसायकलर व बाजार मर्यादा',
+                  isEn
+                      ? 'Authorized Recycler & Market Range'
+                      : (isHi ? 'रीसायकलर भाव व बाजार मर्यादा' : 'अधिकृत रीसायकलर व बाजार मर्यादा'),
                   style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w900),
                 ),
                 const SizedBox(height: 12),
@@ -852,7 +947,11 @@ class _PriceBoardScreenState extends State<PriceBoardScreen> {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(
-                      'किमान: ₹ ${cat.marketMin.round()}',
+                      isEn
+                          ? 'Min: ₹ ${cat.marketMin.round()}'
+                          : (isHi
+                              ? 'न्यूनतम: ₹ ${cat.marketMin.round()}'
+                              : 'किमान: ₹ ${cat.marketMin.round()}'),
                       style: const TextStyle(
                           fontSize: 13, fontWeight: FontWeight.w800, color: AppTheme.textMuted),
                     ),
@@ -863,7 +962,9 @@ class _PriceBoardScreenState extends State<PriceBoardScreen> {
                         borderRadius: BorderRadius.circular(6),
                       ),
                       child: Text(
-                        'रीसायकलर: ₹ ${cat.recyclerQuote.round()}',
+                        isEn
+                            ? 'Recycler: ₹ ${cat.recyclerQuote.round()}'
+                            : 'रीसायकलर: ₹ ${cat.recyclerQuote.round()}',
                         style: const TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w900,
@@ -872,7 +973,11 @@ class _PriceBoardScreenState extends State<PriceBoardScreen> {
                       ),
                     ),
                     Text(
-                      'कमाल: ₹ ${cat.marketMax.round()}',
+                      isEn
+                          ? 'Max: ₹ ${cat.marketMax.round()}'
+                          : (isHi
+                              ? 'अधिकतम: ₹ ${cat.marketMax.round()}'
+                              : 'कमाल: ₹ ${cat.marketMax.round()}'),
                       style: const TextStyle(
                           fontSize: 13, fontWeight: FontWeight.w800, color: AppTheme.textMuted),
                     ),
@@ -906,10 +1011,12 @@ class _PriceBoardScreenState extends State<PriceBoardScreen> {
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
                 elevation: 2,
               ),
-              onPressed: () => _openReportPriceModal(cat, isHi),
+              onPressed: () => _openReportPriceModal(cat, isHi, isEn),
               icon: const Icon(Icons.edit_note_rounded, size: 28),
               label: Text(
-                isHi ? 'अन्य भाव नोंदवा (Report Price)' : 'अन्य भाव नोंदवा (Report Price)',
+                isEn
+                    ? 'Report a Market Price'
+                    : (isHi ? 'अन्य भाव दर्ज करें (Report Price)' : 'अन्य भाव नोंदवा (Report Price)'),
                 style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900),
               ),
             ),
@@ -922,7 +1029,7 @@ class _PriceBoardScreenState extends State<PriceBoardScreen> {
   // ---------------------------------------------------------------------------
   // 3. Report a Price Modal (One tap + number pad)
   // ---------------------------------------------------------------------------
-  void _openReportPriceModal(CategoryBoardItem cat, bool isHi) {
+  void _openReportPriceModal(CategoryBoardItem cat, bool isHi, bool isEn) {
     HapticService.selectionClick();
     showModalBottomSheet<void>(
       context: context,
@@ -958,9 +1065,11 @@ class _PriceBoardScreenState extends State<PriceBoardScreen> {
                     const SizedBox(height: 14),
 
                     Text(
-                      isHi
-                          ? '${cat.localizedName(widget.locale)}: आपको क्या भाव मिला?'
-                          : '${cat.localizedName(widget.locale)}: तुम्हाला काय भाव मिळाला?',
+                      isEn
+                          ? '${cat.localizedName(widget.locale)}: What rate did you get?'
+                          : (isHi
+                              ? '${cat.localizedName(widget.locale)}: आपको क्या भाव मिला?'
+                              : '${cat.localizedName(widget.locale)}: तुम्हाला काय भाव मिळाला?'),
                       style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
                       textAlign: TextAlign.center,
                     ),
@@ -1034,9 +1143,11 @@ class _PriceBoardScreenState extends State<PriceBoardScreen> {
 
                                 await HapticService.heavyImpact();
                                 await widget.audioService.speakCustomText(
-                                  isHi
-                                      ? 'भाव दर्ज हो गया है, सिंक कतार में सुरक्षित है।'
-                                      : 'भाव नोंदवला गेला आहे, सिंक रांगेत सुरक्षित आहे.',
+                                  isEn
+                                      ? 'Rate recorded and queued for sync.'
+                                      : (isHi
+                                          ? 'भाव दर्ज हो गया है, सिंक कतार में सुरक्षित है।'
+                                          : 'भाव नोंदवला गेला आहे, सिंक रांगेत सुरक्षित आहे.'),
                                 );
 
                                 if (modalCtx.mounted) {
@@ -1052,9 +1163,11 @@ class _PriceBoardScreenState extends State<PriceBoardScreen> {
                                           const SizedBox(width: 8),
                                           Expanded(
                                             child: Text(
-                                              isHi
-                                                  ? '₹ $priceVal भाव सुरक्षित जतन (सिंक प्रतीक्षा)'
-                                                  : '₹ $priceVal भाव सुरक्षित जतन (सिंक बाकी)',
+                                              isEn
+                                                  ? '₹ $priceVal saved (Pending Sync)'
+                                                  : (isHi
+                                                      ? '₹ $priceVal भाव सुरक्षित जतन (सिंक प्रतीक्षा)'
+                                                      : '₹ $priceVal भाव सुरक्षित जतन (सिंक बाकी)'),
                                               style: const TextStyle(fontWeight: FontWeight.w700),
                                             ),
                                           ),
@@ -1066,7 +1179,9 @@ class _PriceBoardScreenState extends State<PriceBoardScreen> {
                                 }
                               },
                         child: Text(
-                          isHi ? 'भाव जमा करा (Submit)' : 'भाव जमा करा (Submit)',
+                          isEn
+                              ? 'Submit Price'
+                              : (isHi ? 'भाव जमा करें (Submit)' : 'भाव जमा करा (Submit)'),
                           style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
                         ),
                       ),

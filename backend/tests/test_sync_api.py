@@ -72,3 +72,50 @@ async def test_offline_sync_push_and_pull(async_client: AsyncClient, test_collec
     assert "cursor" in pull_data
     assert len(pull_data["my_lots"]) >= 1
     assert len(pull_data["my_ledger"]) >= 1
+
+
+@pytest.mark.asyncio
+async def test_sync_push_accepts_handover_and_price_report(
+    async_client: AsyncClient, test_collector
+):
+    _, token = test_collector
+    headers = {"Authorization": f"Bearer {token}"}
+    client_time = datetime.now(UTC).isoformat()
+
+    push_payload = {
+        "operations": [
+            {
+                "client_tx_id": "op-batch-handover-003",
+                "action": "record_handover",
+                "payload": {
+                    "lot_id": "KC-MH-2612-HND01",
+                    "handover_ref_no": "W7DC8J",
+                    "category": "PCB",
+                    "weight_kg": 8.5,
+                    "quoted_price": 3570.0,
+                    "gps_lat": 19.0760,
+                    "gps_lng": 72.8777,
+                    "timestamp": client_time,
+                },
+                "client_timestamp": client_time,
+            },
+            {
+                "client_tx_id": "op-batch-price-004",
+                "action": "report_price",
+                "payload": {
+                    "category": "PCB",
+                    "district": "Palghar",
+                    "offered_price": 445.0,
+                    "unit": "kg",
+                },
+                "client_timestamp": client_time,
+            },
+        ]
+    }
+
+    resp = await async_client.post("/api/v1/sync/push", headers=headers, json=push_payload)
+    assert resp.status_code == 200, resp.text
+    data = resp.json()
+    assert "op-batch-handover-003" in data["processed"]
+    assert "op-batch-price-004" in data["processed"]
+    assert len(data["conflicts"]) == 0

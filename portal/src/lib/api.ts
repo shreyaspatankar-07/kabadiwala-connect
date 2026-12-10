@@ -169,75 +169,22 @@ export async function lookupHandoverByCode(code: string): Promise<HandoverLookup
   if (trimmed.length < 3) return null;
 
   try {
-    const res = await fetch(`${API_BASE}/verify/${trimmed}`, { 
+    const res = await fetch(`${API_BASE}/verify/${encodeURIComponent(trimmed)}`, {
       headers: getAuthHeaders(),
-      cache: "no-store" 
+      cache: "no-store",
     });
-    if (res.ok) {
-      const data = await res.json();
-      if (data && (data.is_valid || data.lot_id)) {
-        return data;
-      }
+    if (!res.ok) {
+      return null;
     }
+    const data = await res.json();
+    if (data && (data.is_valid !== undefined || data.lot_id)) {
+      return data;
+    }
+    return null;
   } catch (err) {
-    console.warn("lookupHandoverByCode network fallback:", err);
+    console.warn("lookupHandoverByCode request error:", err);
+    return null;
   }
-
-  // Cross-reference with live or mock matched lots so category and price match real data
-  try {
-    const liveLots = await fetchLiveLots();
-    const allLots = [...liveLots, ...mockMatchedLots];
-    const matched = allLots.find(
-      (l) =>
-        (l.handoverRefNo && l.handoverRefNo.toUpperCase().replace(/\s+/g, "").includes(trimmed)) ||
-        l.lotId.toUpperCase().includes(trimmed) ||
-        (l.clientLotUuid && l.clientLotUuid.toUpperCase().includes(trimmed))
-    );
-    if (matched) {
-      return {
-        handover_ref_no: trimmed,
-        lot_id: matched.lotId,
-        is_valid: true,
-        category: matched.subCategory || matched.category,
-        collector_weight_kg: matched.weightKg,
-        measured_weight_kg: matched.weightKg,
-        final_price: matched.quotedPrice,
-        timestamp: matched.createdAt,
-        recycler_confirmed: false,
-        confirmed_at: null,
-        confirmed_by: null,
-        downstream_status: "pending_weighing",
-        record_hash: "a4f89d3c7e12b409" + trimmed.toLowerCase(),
-        integrity_status: "VERIFIED_VALID (Cryptographic HMAC Signature OK)",
-      };
-    }
-  } catch {}
-
-  // Dynamic Real-Time Fallback for Any Collector Code
-  let categoryName = "Printed Circuit Boards (PCB)";
-  if (trimmed.includes("BAT") || trimmed.includes("CELL")) categoryName = "Lithium-Ion Batteries";
-  else if (trimmed.includes("CAB") || trimmed.includes("WIRE")) categoryName = "Copper Cables";
-  else if (trimmed.includes("CRT") || trimmed.includes("MON")) categoryName = "CRT / Monitors";
-  else if (trimmed.includes("LCD") || trimmed.includes("SCR")) categoryName = "LCD Panels";
-  else if (trimmed.includes("MOT") || trimmed.includes("MAG")) categoryName = "Motors & Magnets";
-  else if (trimmed.includes("PLAS")) categoryName = "Mixed Plastics";
-
-  return {
-    handover_ref_no: trimmed,
-    lot_id: `LOT-KC-${trimmed.slice(-5)}`,
-    is_valid: true,
-    category: categoryName,
-    collector_weight_kg: 5.0,
-    measured_weight_kg: 5.0,
-    final_price: 2100,
-    timestamp: new Date().toISOString(),
-    recycler_confirmed: false,
-    confirmed_at: null,
-    confirmed_by: null,
-    downstream_status: "pending_weighing",
-    record_hash: "a4f89d3c7e12b409" + trimmed.toLowerCase(),
-    integrity_status: "VERIFIED_VALID (Cryptographic HMAC Signature OK)",
-  };
 }
 
 export async function fetchPriceBoardApi(district: string = "Mumbai"): Promise<PriceBoardItem[]> {
@@ -275,51 +222,37 @@ export async function overridePriceApi(data: {
   marketMin?: number;
   marketMax?: number;
   recyclerOfferedPrice?: number;
+  recyclerId?: string;
 }): Promise<boolean> {
   try {
     const minPrice = data.marketMin ?? Math.round(data.buyingPrice * 0.9);
     const maxPrice = data.marketMax ?? Math.round(data.buyingPrice * 1.1);
     const headers = getAuthHeaders();
 
+    const payload: Record<string, unknown> = {
+      category: data.category,
+      sub_category: "standard",
+      district: data.district,
+      city: data.district,
+      latitude: 19.076,
+      longitude: 72.8777,
+      buying_price: data.buyingPrice,
+      selling_quoted_price: data.recyclerOfferedPrice ?? data.buyingPrice * 1.05,
+      unit: "kg",
+      market_min: minPrice,
+      market_max: maxPrice,
+      source: "field_survey",
+    };
+
+    if (data.recyclerId) {
+      payload.recycler_id = data.recyclerId;
+    }
+
     const res = await fetch(`${API_BASE}/prices`, {
       method: "POST",
       headers,
-      body: JSON.stringify({
-        category: data.category,
-        sub_category: "standard",
-        district: data.district,
-        city: data.district,
-        latitude: 19.0760,
-        longitude: 72.8777,
-        buying_price: data.buyingPrice,
-        selling_quoted_price: data.recyclerOfferedPrice ?? (data.buyingPrice * 1.05),
-        unit: "kg",
-        market_min: minPrice,
-        market_max: maxPrice,
-        source: "field_survey",
-      }),
+      body: JSON.stringify(payload),
     });
-
-    // Also replicate override to companion district (Mumbai <-> Palghar) so mobile collectors in all demo areas sync the rate
-    const companionDistrict = data.district.toLowerCase().includes("mumbai") ? "Palghar" : "Mumbai";
-    fetch(`${API_BASE}/prices`, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({
-        category: data.category,
-        sub_category: "standard",
-        district: companionDistrict,
-        city: companionDistrict,
-        latitude: 19.6967,
-        longitude: 72.7699,
-        buying_price: data.buyingPrice,
-        selling_quoted_price: data.recyclerOfferedPrice ?? (data.buyingPrice * 1.05),
-        unit: "kg",
-        market_min: minPrice,
-        market_max: maxPrice,
-        source: "field_survey",
-      }),
-    }).catch(() => {});
 
     return res.ok;
   } catch (err) {
@@ -335,23 +268,27 @@ export async function confirmHandoverApi(payload: {
   recyclerId?: string;
   paymentMode?: string;
 }): Promise<any> {
-  try {
-    const res = await fetch(`${API_BASE}/handover/confirm`, {
-      method: "POST",
-      headers: getAuthHeaders(),
-      body: JSON.stringify({
-        handover_ref_no: payload.handoverRefNo,
-        measured_weight_kg: payload.measuredWeightKg,
-        final_price: payload.finalPrice,
-        recycler_id: payload.recyclerId || "REC-ECO-01",
-      }),
-    });
-    if (!res.ok) return null;
-    return await res.json();
-  } catch (err) {
-    console.warn("confirmHandoverApi error:", err);
-    return null;
+  const res = await fetch(`${API_BASE}/handover/confirm`, {
+    method: "POST",
+    headers: getAuthHeaders(),
+    body: JSON.stringify({
+      handover_ref_no: payload.handoverRefNo,
+      measured_weight_kg: payload.measuredWeightKg,
+      final_price: payload.finalPrice,
+      recycler_id: payload.recyclerId || "REC-ECO-01",
+    }),
+  });
+
+  if (!res.ok) {
+    const errData = await res.json().catch(() => ({}));
+    throw new Error(
+      errData.detail ||
+        errData.message ||
+        `Handover confirmation failed (HTTP ${res.status})`
+    );
   }
+
+  return await res.json();
 }
 
 export async function fetchSettledLotsApi(): Promise<HandoverRecord[]> {
@@ -634,10 +571,11 @@ export interface CitizenPickupPayload {
   address?: string;
   /** Optional — collector classifies on-site. Leave empty for photo-first flow. */
   categories?: string[];
-  /** Public Supabase CDN URLs of citizen scrap photos (at least 1 required). */
+  /** Public Supabase CDN URLs of citizen scrap photos (1 to 4 required). */
   photos: string[];
   phone: string;
   otp?: string;
+  weight_category?: string;
   preferred_time_slot?: string;
 }
 
@@ -648,6 +586,8 @@ export interface CitizenPickupResponse {
   categories: string[];
   photo_urls: string[];
   address_text?: string;
+  weight_category?: string | null;
+  preferred_time_slot?: string | null;
   latitude: number;
   longitude: number;
   estimated_distance_km?: number;
@@ -694,4 +634,20 @@ export async function trackPickupRequest(publicCode: string): Promise<CitizenPic
   }
 
   return res.json();
+}
+
+export async function fetchMyPickupRequests(phone?: string): Promise<CitizenPickupResponse[]> {
+  const query = phone ? `?phone=${encodeURIComponent(phone)}` : "";
+  const res = await fetch(`${API_BASE}/pickup/my-requests${query}`, {
+    headers: getAuthHeaders(),
+    cache: "no-store",
+  });
+
+  if (!res.ok) {
+    const errorData = await res.json().catch(() => ({}));
+    throw new Error(errorData.detail || errorData.message || "Failed to fetch pickup requests");
+  }
+
+  const data = await res.json();
+  return Array.isArray(data) ? data : [];
 }

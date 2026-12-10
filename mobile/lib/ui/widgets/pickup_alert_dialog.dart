@@ -48,12 +48,13 @@ class PickupAlertDialog extends StatelessWidget {
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       backgroundColor: Colors.white,
       insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-      child: Padding(
-        padding: const EdgeInsets.all(20.0),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
+      child: SingleChildScrollView(
+        child: Padding(
+          padding: const EdgeInsets.all(20.0),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
             // Top Header with Audio Read-Out
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -106,85 +107,132 @@ class PickupAlertDialog extends StatelessWidget {
             ),
             const SizedBox(height: 12),
 
-            // Citizen Scrap Photo (Prominent Display with Tap to Zoom)
+            // Citizen Scrap Photos Gallery (1 to 4 photos with Tap to Zoom & Estimated Weight Category)
             if (pickup.photoUrls.isNotEmpty) ...[
-              GestureDetector(
-                onTap: () {
-                  showDialog(
-                    context: context,
-                    builder: (ctx) => Dialog(
-                      backgroundColor: Colors.black,
-                      insetPadding: const EdgeInsets.all(8),
-                      child: Stack(
-                        children: [
-                          Center(
-                            child: InteractiveViewer(
-                              child: Image.network(
-                                pickup.photoUrls.first,
-                                fit: BoxFit.contain,
-                                errorBuilder: (_, __, ___) => const Icon(
-                                  Icons.broken_image,
-                                  color: Colors.white,
-                                  size: 64,
+              SizedBox(
+                height: 132,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: pickup.photoUrls.length,
+                  separatorBuilder: (_, __) => const SizedBox(width: 8),
+                  itemBuilder: (context, index) {
+                    final url = pickup.photoUrls[index];
+                    return GestureDetector(
+                      onTap: () {
+                        showDialog(
+                          context: context,
+                          builder: (ctx) => Dialog(
+                            backgroundColor: Colors.black,
+                            insetPadding: const EdgeInsets.all(8),
+                            child: Stack(
+                              children: [
+                                Center(
+                                  child: InteractiveViewer(
+                                    child: Image.network(
+                                      url,
+                                      fit: BoxFit.contain,
+                                      errorBuilder: (_, __, ___) => const Icon(
+                                        Icons.broken_image,
+                                        color: Colors.white,
+                                        size: 64,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                Positioned(
+                                  top: 10,
+                                  right: 10,
+                                  child: IconButton(
+                                    icon: const Icon(Icons.close, color: Colors.white, size: 28),
+                                    onPressed: () => Navigator.of(ctx).pop(),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                      child: Container(
+                        width: pickup.photoUrls.length == 1 ? 260 : 150,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(12),
+                          color: Colors.black12,
+                          border: Border.all(color: Colors.grey.shade300),
+                        ),
+                        clipBehavior: Clip.antiAlias,
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            Image.network(
+                              url,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, __, ___) => Center(
+                                child: Icon(Icons.inventory_2, color: Colors.grey.shade500, size: 40),
+                              ),
+                            ),
+                            Positioned(
+                              bottom: 6,
+                              right: 6,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                                decoration: BoxDecoration(
+                                  color: Colors.black.withValues(alpha: 0.65),
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Icon(Icons.zoom_in, color: Colors.white, size: 13),
+                                    const SizedBox(width: 3),
+                                    Text(
+                                      pickup.photoUrls.length > 1
+                                          ? '${index + 1}/${pickup.photoUrls.length}'
+                                          : (locale == 'mr'
+                                              ? 'मोठा करा'
+                                              : (locale == 'hi' ? 'बड़ा देखें' : 'Zoom')),
+                                      style: const TextStyle(color: Colors.white, fontSize: 10),
+                                    ),
+                                  ],
                                 ),
                               ),
                             ),
-                          ),
-                          Positioned(
-                            top: 10,
-                            right: 10,
-                            child: IconButton(
-                              icon: const Icon(Icons.close, color: Colors.white, size: 28),
-                              onPressed: () => Navigator.of(ctx).pop(),
-                            ),
-                          ),
-                        ],
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
+
+            if (pickup.weightCategory != null && pickup.weightCategory!.isNotEmpty) ...[
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color: AppTheme.greenGoEarn.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: AppTheme.greenGoEarn.withValues(alpha: 0.3)),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.scale_rounded, size: 18, color: AppTheme.greenGoEarn),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        locale == 'mr'
+                            ? 'अंदाजे वजन श्रेणी: ${pickup.weightCategory}'
+                            : (locale == 'hi'
+                                ? 'अनुमानित वजन श्रेणी: ${pickup.weightCategory}'
+                                : 'Est. Weight Category: ${pickup.weightCategory}'),
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w800,
+                          color: AppTheme.greenGoEarn,
+                        ),
                       ),
                     ),
-                  );
-                },
-                child: Container(
-                  height: 140,
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(12),
-                    color: Colors.black12,
-                    border: Border.all(color: Colors.grey.shade300),
-                  ),
-                  clipBehavior: Clip.antiAlias,
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      Image.network(
-                        pickup.photoUrls.first,
-                        fit: BoxFit.cover,
-                        errorBuilder: (_, __, ___) => Center(
-                          child: Icon(Icons.inventory_2, color: Colors.grey.shade500, size: 40),
-                        ),
-                      ),
-                      Positioned(
-                        bottom: 6,
-                        right: 8,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                          decoration: BoxDecoration(
-                            color: Colors.black.withOpacity(0.65),
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Icon(Icons.zoom_in, color: Colors.white, size: 14),
-                              const SizedBox(width: 4),
-                              Text(
-                                locale == 'mr' ? 'फोटो मोठा करा' : 'Tap to Zoom',
-                                style: const TextStyle(color: Colors.white, fontSize: 10),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
+                  ],
                 ),
               ),
               const SizedBox(height: 12),
@@ -409,13 +457,18 @@ class PickupAlertDialog extends StatelessWidget {
                   onPressed: onArrived,
                   icon: const Icon(Icons.scale, size: 24),
                   label: Text(
-                    locale == 'mr' ? 'पोहोचलो व वजन करा (Arrived & Start Weighing)' : 'Arrived & Start Weighing',
+                    locale == 'mr'
+                        ? 'पोहोचलो व वजन करा (Arrived)'
+                        : (locale == 'hi'
+                            ? 'पहुंच गए और तौल शुरू करें'
+                            : 'Arrived & Start Weighing'),
                     style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
                   ),
                 ),
               ),
             ],
           ],
+          ),
         ),
       ),
     );

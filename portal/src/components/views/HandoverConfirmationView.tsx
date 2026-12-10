@@ -1,8 +1,16 @@
 "use client";
 
 import React, { useState, useEffect, useCallback, useRef } from "react";
+import { useAuth } from "../../context/AuthContext";
 import { useLanguage } from "../../context/LanguageContext";
-import { lookupHandoverByCode, HandoverLookupResult, mockHandoverRecords } from "../../lib/api";
+import {
+  lookupHandoverByCode,
+  confirmHandoverApi,
+  fetchSettledLotsApi,
+  HandoverLookupResult,
+  mockHandoverRecords,
+} from "../../lib/api";
+import { useRealtimeSync } from "../../lib/useRealtimeSync";
 import { HandoverRecord } from "../../lib/types";
 import {
   QrCode,
@@ -19,6 +27,7 @@ import {
 } from "lucide-react";
 
 export function HandoverConfirmationView() {
+  const { user } = useAuth();
   const { t } = useLanguage();
   const [handoverCode, setHandoverCode] = useState("");
   const [lookupResult, setLookupResult] = useState<HandoverLookupResult | null>(null);
@@ -33,6 +42,7 @@ export function HandoverConfirmationView() {
   const [records, setRecords] = useState<HandoverRecord[]>(mockHandoverRecords);
   const [submittedRecord, setSubmittedRecord] = useState<HandoverRecord | null>(null);
   const [confirmSuccess, setConfirmSuccess] = useState<string | null>(null);
+  const [confirmError, setConfirmError] = useState<string | null>(null);
 
   // Debounce timer ref for auto-lookup
   const debounceRef = useRef<NodeJS.Timeout | null>(null);
@@ -73,7 +83,6 @@ export function HandoverConfirmationView() {
     if (result && result.is_valid) {
       setLookupResult(result);
       setLookupError(null);
-      // Pre-fill measured weight with collector's estimate
       setMeasuredWeight(result.collector_weight_kg.toFixed(1));
       if (result.final_price && result.final_price > 0) {
         setFinalPrice(Math.round(result.final_price).toString());
@@ -87,9 +96,16 @@ export function HandoverConfirmationView() {
           : 350;
         setFinalPrice(Math.round(result.collector_weight_kg * suggestedRate).toString());
       }
+    } else if (result && !result.is_valid) {
+      setLookupResult(null);
+      setLookupError(
+        `Integrity verification failed (${result.integrity_status}) for code "${trimmed}".`
+      );
     } else {
       setLookupResult(null);
-      setLookupError(`No handover record found for code "${trimmed}". Ensure the lot was synced from the collector's phone.`);
+      setLookupError(
+        `No handover record found for code "${trimmed}". Ensure the lot was synced from the collector's phone.`
+      );
     }
 
     setIsLookingUp(false);
@@ -113,21 +129,32 @@ export function HandoverConfirmationView() {
     };
   }, [handoverCode, performLookup]);
 
+  const loadSettled = useCallback(async () => {
+    try {
+      const liveSettled = await fetchSettledLotsApi();
+      if (liveSettled && liveSettled.length > 0) {
+        setRecords(liveSettled);
+      }
+    } catch (err) {
+      console.warn("Failed to load live settled lots:", err);
+    }
+  }, []);
+
   // Load live settled lots on mount
   useEffect(() => {
-    async function loadSettled() {
-      try {
-        const { fetchSettledLotsApi } = await import("../../lib/api");
-        const liveSettled = await fetchSettledLotsApi();
-        if (liveSettled && liveSettled.length > 0) {
-          setRecords(liveSettled);
-        }
-      } catch (err) {
-        console.warn("Failed to load live settled lots:", err);
-      }
-    }
     loadSettled();
-  }, []);
+  }, [loadSettled]);
+
+  // Live Realtime updates when traceability or transactions change
+  useRealtimeSync({
+    tables: ["traceability", "transactions"],
+    onTraceabilityChange: () => {
+      loadSettled();
+    },
+    onTransactionsChange: () => {
+      loadSettled();
+    },
+  });
 
   const handleManualLookup = () => {
     performLookup(handoverCode);
@@ -138,21 +165,26 @@ export function HandoverConfirmationView() {
     if (!lookupResult) return;
 
     setIsLookingUp(true);
-    let confirmError = false;
+    setConfirmError(null);
+    setConfirmSuccess(null);
+
     try {
-      const { confirmHandoverApi } = await import("../../lib/api");
       await confirmHandoverApi({
         handoverRefNo: lookupResult.handover_ref_no,
         measuredWeightKg: measuredNum,
         finalPrice: priceNum,
+        recyclerId: user?.recyclerId || "REC-ECO-01",
         paymentMode: paymentMethod,
       });
-    } catch (err) {
-      console.warn("API confirm error:", err);
-      confirmError = true;
-    } finally {
+    } catch (err: any) {
       setIsLookingUp(false);
+      setConfirmError(
+        err?.message || "Failed to confirm handover on server. Check permissions and try again."
+      );
+      return;
     }
+
+    setIsLookingUp(false);
 
     const newRecord: HandoverRecord = {
       handoverRefNo: lookupResult.handover_ref_no,
@@ -168,39 +200,35 @@ export function HandoverConfirmationView() {
       collectorConfirmed: true,
       recyclerConfirmed: !isMismatchExceeded,
       confirmedAt: new Date().toISOString(),
-      recordHash: lookupResult.record_hash || `hash-${Date.now()}-${Math.random().toString(36).substring(2, 8)}`,
+      recordHash:
+        lookupResult.record_hash ||
+        `hash-${Date.now()}-${Math.random().toString(36).substring(2, 8)}`,
       downstreamStatus: "received",
     };
 
     setRecords((prev) => [newRecord, ...prev]);
     setSubmittedRecord(newRecord);
 
-    // Bug 1 fix: Invalidate & re-fetch settled lots from backend so the table
-    // reflects the newly committed record without requiring a manual refresh.
-    if (!confirmError) {
-      try {
-        const { fetchSettledLotsApi } = await import("../../lib/api");
-        const refreshed = await fetchSettledLotsApi();
-        if (refreshed && refreshed.length > 0) {
-          setRecords(refreshed);
-        }
-      } catch (err) {
-        console.warn("Re-fetch after confirm failed (local state still updated):", err);
+    try {
+      const refreshed = await fetchSettledLotsApi();
+      if (refreshed && refreshed.length > 0) {
+        setRecords(refreshed);
       }
-
-      // Show success toast and clear the code input for the next handover
-      const refNo = lookupResult.handover_ref_no;
-      setConfirmSuccess(
-        `Handover ${refNo} confirmed! EPR record committed and ledger updated. Collector will be notified.`
-      );
-      setTimeout(() => setConfirmSuccess(null), 6000);
-      setHandoverCode("");
-      setLookupResult(null);
-      setLookupError(null);
-      setLookupAttempted(false);
-      setMeasuredWeight("");
-      setFinalPrice("");
+    } catch (err) {
+      console.warn("Re-fetch after confirm failed (local state still updated):", err);
     }
+
+    const refNo = lookupResult.handover_ref_no;
+    setConfirmSuccess(
+      `Handover ${refNo} confirmed! EPR record committed and ledger updated. Collector will be notified.`
+    );
+    setTimeout(() => setConfirmSuccess(null), 6000);
+    setHandoverCode("");
+    setLookupResult(null);
+    setLookupError(null);
+    setLookupAttempted(false);
+    setMeasuredWeight("");
+    setFinalPrice("");
   };
 
   // Dedicated filter: ONLY records where BOTH collector and recycler have confirmed
@@ -216,6 +244,13 @@ export function HandoverConfirmationView() {
           Enter the collector&apos;s 6-character code to auto-fetch lot details, verify weight, and generate immutable EPR proof
         </p>
       </div>
+
+      {confirmError && (
+        <div className="bg-red-950/90 border border-red-600 text-red-200 px-4 py-3 rounded-xl flex items-center space-x-2 text-sm font-semibold">
+          <XCircle className="w-5 h-5 text-red-400 flex-shrink-0" />
+          <span>{confirmError}</span>
+        </div>
+      )}
 
       {/* Bug 1 fix: Success toast after handover confirmed */}
       {confirmSuccess && (
@@ -294,7 +329,7 @@ export function HandoverConfirmationView() {
                 <CheckCircle2 className="w-4 h-4 flex-shrink-0" />
                 <span>
                   Lot <strong>{lookupResult.lot_id}</strong> found! Collector details loaded.
-                  {lookupResult.integrity_status === "verified" && " Cryptographic integrity verified ✓"}
+                  {lookupResult.integrity_status === "tamper_free" && " Cryptographic integrity verified ✓"}
                 </span>
               </div>
             )}
@@ -328,8 +363,8 @@ export function HandoverConfirmationView() {
                 </div>
                 <div>
                   <span className="text-slate-400 block text-[10px] font-bold">INTEGRITY</span>
-                  <span className={`font-bold ${lookupResult.integrity_status === "verified" ? "text-emerald-400" : "text-amber-400"}`}>
-                    {lookupResult.integrity_status === "verified" ? "✓ HMAC Verified" : lookupResult.integrity_status}
+                  <span className={`font-bold ${lookupResult.integrity_status === "tamper_free" ? "text-emerald-400" : "text-amber-400"}`}>
+                    {lookupResult.integrity_status === "tamper_free" ? "✓ HMAC Verified" : lookupResult.integrity_status}
                   </span>
                 </div>
               </div>
@@ -512,8 +547,8 @@ export function HandoverConfirmationView() {
                 </div>
                 <div className="flex justify-between">
                   <span className="text-slate-500">INTEGRITY:</span>
-                  <span className={`font-bold ${lookupResult.integrity_status === "verified" ? "text-emerald-400" : "text-amber-400"}`}>
-                    {lookupResult.integrity_status === "verified" ? "✓ VERIFIED" : lookupResult.integrity_status}
+                  <span className={`font-bold ${lookupResult.integrity_status === "tamper_free" ? "text-emerald-400" : "text-amber-400"}`}>
+                    {lookupResult.integrity_status === "tamper_free" ? "✓ VERIFIED" : lookupResult.integrity_status}
                   </span>
                 </div>
                 <div className="pt-2 border-t border-slate-800">
