@@ -101,12 +101,17 @@ class SyncService:
                             )
                             db.add(new_trace)
 
-                        # Ensure Transaction record reflects the handover state, category and price
+                        # Ensure Transaction record reflects the handover state, recycler_id, category and price
                         tx_res = await db.execute(select(Transaction).where(Transaction.lot_id == lot_id))
                         tx = tx_res.scalar_one_or_none()
                         now_utc = datetime.now(UTC)
+                        recycler_id = op.payload.get("recycler_id")
                         if tx:
                             tx.transaction_status = TransactionStatus.HANDOVER_PENDING
+                            if recycler_id:
+                                tx.recycler_id = str(recycler_id)
+                            if "weight_kg" in op.payload:
+                                tx.weight_kg = float(op.payload["weight_kg"])
                             if "category" in op.payload:
                                 tx.category = op.payload["category"]
                             if "quoted_price" in op.payload:
@@ -116,6 +121,7 @@ class SyncService:
                             new_tx = Transaction(
                                 lot_id=lot_id,
                                 collector_id=collector_id or "KC-C-7821",
+                                recycler_id=str(recycler_id) if recycler_id else None,
                                 category=op.payload["category"],
                                 weight_kg=float(op.payload.get("weight_kg", 5.0)),
                                 quoted_price=float(op.payload.get("quoted_price", 1550.0)),

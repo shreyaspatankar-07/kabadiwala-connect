@@ -11,6 +11,7 @@ import '../../main.dart';
 class PickupDispatchState {
   final List<PickupRequestDto> nearbyPickups;
   final PickupRequestDto? activePickup;
+  final PickupRequestDto? latestNewPickup;
   final bool isLoading;
   final String? errorMessage;
   final Set<String> dismissedPickupIds;
@@ -18,6 +19,7 @@ class PickupDispatchState {
   const PickupDispatchState({
     this.nearbyPickups = const [],
     this.activePickup,
+    this.latestNewPickup,
     this.isLoading = false,
     this.errorMessage,
     this.dismissedPickupIds = const {},
@@ -26,6 +28,8 @@ class PickupDispatchState {
   PickupDispatchState copyWith({
     List<PickupRequestDto>? nearbyPickups,
     PickupRequestDto? activePickup,
+    PickupRequestDto? latestNewPickup,
+    bool clearLatestNewPickup = false,
     bool? isLoading,
     String? errorMessage,
     Set<String>? dismissedPickupIds,
@@ -33,6 +37,8 @@ class PickupDispatchState {
     return PickupDispatchState(
       nearbyPickups: nearbyPickups ?? this.nearbyPickups,
       activePickup: activePickup ?? this.activePickup,
+      latestNewPickup:
+          clearLatestNewPickup ? null : (latestNewPickup ?? this.latestNewPickup),
       isLoading: isLoading ?? this.isLoading,
       errorMessage: errorMessage,
       dismissedPickupIds: dismissedPickupIds ?? this.dismissedPickupIds,
@@ -43,6 +49,7 @@ class PickupDispatchState {
 class PickupDispatchNotifier extends StateNotifier<PickupDispatchState> {
   final http.Client _client;
   final AudioFeedbackService _audioService;
+  final Set<String> _knownPickupIds = <String>{};
 
   static List<String> get _urlsToTry => AppConfig.candidateUrls;
 
@@ -55,51 +62,67 @@ class PickupDispatchNotifier extends StateNotifier<PickupDispatchState> {
         _audioService = audioService ?? AudioFeedbackService(),
         super(const PickupDispatchState());
 
-  /// Polls or fetches nearby requests using PostGIS ST_DWithin backend endpoint
+  /// Polls or fetches incoming citizen pickups from /pickups (with /pickup/nearby fallback)
   Future<List<PickupRequestDto>> fetchNearbyPickups({
     required double lat,
     required double lng,
-    double radiusMeters = 2500.0,
+    double radiusMeters = 25000.0,
     bool playAudioAlert = true,
   }) async {
-    state = state.copyWith(isLoading: true);
+    state = state.copyWith(isLoading: true, clearLatestNewPickup: true);
 
     for (final base in _urlsToTry) {
-      try {
-        final uri = Uri.parse('$base/pickup/nearby').replace(queryParameters: {
-          'lat': lat.toString(),
-          'lng': lng.toString(),
-          'radius_meters': radiusMeters.toString(),
-        });
+      for (final endpoint in ['pickups', 'pickup/nearby']) {
+        try {
+          final uri = Uri.parse('$base/$endpoint').replace(queryParameters: {
+            'lat': lat.toString(),
+            'lng': lng.toString(),
+            'radius_meters': radiusMeters.toString(),
+          });
 
-        final headers = await SessionService.getAuthHeaders();
-        final response = await _client
-            .get(uri, headers: headers)
-            .timeout(const Duration(seconds: 4));
-        if (response.statusCode == 200) {
-          final List<dynamic> data = jsonDecode(response.body);
-          final items = data
-              .map((json) =>
-                  PickupRequestDto.fromJson(json as Map<String, dynamic>))
-              .where((p) => !state.dismissedPickupIds.contains(p.id))
-              .toList();
+          final headers = await SessionService.getAuthHeaders();
+          final response = await _client
+              .get(uri, headers: headers)
+              .timeout(const Duration(seconds: 12));
+          if (response.statusCode == 200) {
+            final List<dynamic> data = jsonDecode(response.body);
+            final items = data
+                .map((json) =>
+                    PickupRequestDto.fromJson(json as Map<String, dynamic>))
+                .where((p) => !state.dismissedPickupIds.contains(p.id))
+                .toList();
 
-          // Play vernacular voice alert if new pickup is discovered
-          if (items.isNotEmpty && playAudioAlert) {
-            final first = items.first;
-            final distStr =
-                (first.estimatedDistanceKm ?? 1.5).toStringAsFixed(1);
-            final catsStr = first.categories.join(', ');
-            final prompt = 'नवीन पिकअप उपलब्ध — $distStr किमी दूर, $catsStr';
-            await _audioService.speak(prompt);
+            // Sort newest CREATED requests to the top
+            items.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+
+            PickupRequestDto? newlyDiscovered;
+            for (final item in items) {
+              if (!_knownPickupIds.contains(item.id) &&
+                  item.status.toUpperCase() == 'CREATED') {
+                newlyDiscovered ??= item;
+              }
+              _knownPickupIds.add(item.id);
+            }
+
+            if (newlyDiscovered != null && playAudioAlert) {
+              final distStr =
+                  (newlyDiscovered.estimatedDistanceKm ?? 1.5).toStringAsFixed(1);
+              final areaStr = newlyDiscovered.addressText ?? '';
+              final prompt =
+                  'नवीन घरपोच पिकअप विनंती आली आहे — $distStr किमी दूर $areaStr';
+              await _audioService.speak(prompt);
+            }
+
+            state = state.copyWith(
+              nearbyPickups: items,
+              latestNewPickup: newlyDiscovered,
+              isLoading: false,
+            );
+            return items;
           }
-
-          state = state.copyWith(nearbyPickups: items, isLoading: false);
-          return items;
+        } catch (e) {
+          debugPrint('[PickupDispatch] Poll failed on $base/$endpoint: $e');
         }
-      } catch (e) {
-        // Try next fallback URL
-        debugPrint('[PickupDispatch] Nearby poll failed on $base: $e');
       }
     }
 

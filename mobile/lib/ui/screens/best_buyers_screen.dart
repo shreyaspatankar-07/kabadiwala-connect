@@ -510,6 +510,7 @@ class _BestBuyersScreenState extends State<BestBuyersScreen> {
                                       'LOT-${DateTime.now().millisecondsSinceEpoch}',
                                   initialWeightKg: widget.lot.weightKg,
                                   category: widget.lot.category,
+                                  recyclerId: buyer.recyclerId,
                                   recyclerName: buyer.name,
                                   quotedPrice: buyer.offeredRate,
                                   db: widget.db,

@@ -23,6 +23,7 @@ class HandoverInitiateScreen extends StatefulWidget {
     required this.quotedPrice,
     required this.db,
     required this.audioService,
+    this.recyclerId,
     this.locale = 'mr',
     this.initialGpsLat,
     this.initialGpsLng,
@@ -33,6 +34,7 @@ class HandoverInitiateScreen extends StatefulWidget {
   final String lotId;
   final double initialWeightKg;
   final String category;
+  final String? recyclerId;
   final String recyclerName;
   final double quotedPrice;
   final AppDatabase db;
@@ -51,6 +53,8 @@ class _HandoverInitiateScreenState extends State<HandoverInitiateScreen> {
   late final OfflineHandoverService _handoverService;
   late String _weightInputString;
   bool _isQrGenerated = false;
+  bool _isSyncedToCloud = false;
+  bool _isSyncingToCloud = true;
   HandoverInitiateResult? _handoverResult;
 
   @override
@@ -116,6 +120,14 @@ class _HandoverInitiateScreenState extends State<HandoverInitiateScreen> {
       photoHashes: ['photo_hash_fresh_01'],
       gpsLat: gpsLat,
       gpsLng: gpsLng,
+      recyclerId: widget.recyclerId,
+      onSyncComplete: (synced) {
+        if (!mounted) return;
+        setState(() {
+          _isSyncedToCloud = synced;
+          _isSyncingToCloud = false;
+        });
+      },
     );
 
     if (mounted) {
@@ -377,6 +389,74 @@ class _HandoverInitiateScreenState extends State<HandoverInitiateScreen> {
               ),
               const SizedBox(height: 16),
 
+              // Cloud Sync Status Badge ("Synced to Cloud" vs "Queued Offline")
+              const SizedBox(height: 12),
+              InkWell(
+                onTap: _isSyncedToCloud || _isSyncingToCloud
+                    ? null
+                    : () async {
+                        setState(() => _isSyncingToCloud = true);
+                        final ok = await _handoverService.retryHandoverSync(
+                          result.handoverRefNo,
+                          recyclerId: widget.recyclerId,
+                        );
+                        if (mounted) {
+                          setState(() {
+                            _isSyncedToCloud = ok;
+                            _isSyncingToCloud = false;
+                          });
+                        }
+                      },
+                borderRadius: BorderRadius.circular(20),
+                child: Container(
+                  key: const Key('handover_sync_status_badge'),
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: _isSyncedToCloud
+                        ? const Color(0xFFDCFCE7)
+                        : const Color(0xFFFEF3C7),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(
+                      color: _isSyncedToCloud
+                          ? const Color(0xFF16A34A)
+                          : const Color(0xFFD97706),
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        _isSyncedToCloud
+                            ? Icons.cloud_done_rounded
+                            : (_isSyncingToCloud
+                                ? Icons.cloud_upload_rounded
+                                : Icons.cloud_off_rounded),
+                        size: 16,
+                        color: _isSyncedToCloud
+                            ? const Color(0xFF16A34A)
+                            : const Color(0xFFB45309),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        _isSyncedToCloud
+                            ? 'Synced to Cloud'
+                            : (_isSyncingToCloud
+                                ? 'Syncing to Cloud...'
+                                : 'Queued Offline (Tap to Retry)'),
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                          color: _isSyncedToCloud
+                              ? const Color(0xFF16A34A)
+                              : const Color(0xFFB45309),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+
               // Offline Indicator
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,
@@ -421,6 +501,7 @@ class _HandoverInitiateScreenState extends State<HandoverInitiateScreen> {
             ),
             onPressed: () async {
               await HapticService.selectionClick();
+              if (!mounted) return;
               final confirmed = await Navigator.of(context).push<bool>(
                 MaterialPageRoute(
                   builder: (_) => RecyclerConfirmScreen(

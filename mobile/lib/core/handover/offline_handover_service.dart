@@ -126,7 +126,9 @@ class OfflineHandoverService {
     required double gpsLat,
     required double gpsLng,
     String? collectorId,
+    String? recyclerId,
     DateTime? timestamp,
+    ValueChanged<bool>? onSyncComplete,
   }) async {
     final effectiveCollectorId = collectorId ??
         await SessionService.getCollectorId() ??
@@ -146,6 +148,7 @@ class OfflineHandoverService {
       'gps_lng': (gpsLng * 1000000).round() / 1000000,
       'handover_ref_no': refNo,
       'lot_id': lotId,
+      if (recyclerId != null && recyclerId.isNotEmpty) 'recycler_id': recyclerId,
       'category': lotTx?.category ?? 'Cables',
       'quoted_price': lotTx?.quotedPrice ?? 1550.0,
       'photo_hashes': photoHashes,
@@ -182,17 +185,19 @@ class OfflineHandoverService {
           ),
         );
 
-    // 2. Update LocalTransactions status to 'handover_pending'
+    // 2. Update LocalTransactions status to 'handover_pending' and bind recyclerId
     await (_db.update(_db.localTransactions)..where((t) => t.lotId.equals(lotId))).write(
-      const LocalTransactionsCompanion(
-        transactionStatus: Value('handover_pending'),
+      LocalTransactionsCompanion(
+        transactionStatus: const Value('handover_pending'),
+        recyclerId: recyclerId != null ? Value(recyclerId) : const Value.absent(),
       ),
     );
 
     // 3. Enqueue to SyncQueueEntries
+    final syncClientTxId = _uuid.v4();
     await _db.into(_db.syncQueueEntries).insert(
           SyncQueueEntriesCompanion.insert(
-            clientTxId: _uuid.v4(),
+            clientTxId: syncClientTxId,
             collectorId: effectiveCollectorId,
             action: 'record_handover',
             payloadJson: qrPayloadStr,
@@ -202,8 +207,19 @@ class OfflineHandoverService {
           ),
         );
 
-    // 4. Fire non-blocking immediate live sync push if online
-    unawaited(_tryLiveServerPush(refNo, effectiveCollectorId, payloadMap));
+    // 4. Fire non-blocking immediate live sync push if online (lot + handover)
+    unawaited(
+      _tryLiveServerPush(
+        refNo: refNo,
+        collectorId: effectiveCollectorId,
+        lotId: lotId,
+        clientLotUuid: lotTx?.clientLotUuid ?? lotId,
+        recyclerId: recyclerId,
+        payload: payloadMap,
+        qrPayloadStr: qrPayloadStr,
+        syncClientTxId: syncClientTxId,
+      ).then((ok) => onSyncComplete?.call(ok)),
+    );
 
     return HandoverInitiateResult(
       lotId: lotId,
@@ -215,7 +231,44 @@ class OfflineHandoverService {
     );
   }
 
-  Future<void> _tryLiveServerPush(String refNo, String collectorId, Map<String, dynamic> payload) async {
+  /// Retries pushing an offline-queued handover record to the backend.
+  Future<bool> retryHandoverSync(String handoverRefNo, {String? recyclerId}) async {
+    final trace = await (_db.select(_db.localTraceability)
+          ..where((t) => t.handoverRefNo.equals(handoverRefNo)))
+        .getSingleOrNull();
+    if (trace == null) return false;
+    final txRow = await (_db.select(_db.localTransactions)
+          ..where((t) => t.lotId.equals(trace.lotId)))
+        .getSingleOrNull();
+    final collectorId = txRow?.collectorId ??
+        await SessionService.getCollectorId() ??
+        await SessionService.getOrCreateCollectorId();
+    final payload = jsonDecode(trace.qrPayload) as Map<String, dynamic>;
+    final effectiveRecycler = recyclerId ?? txRow?.recyclerId ?? payload['recycler_id']?.toString();
+    if (effectiveRecycler != null && effectiveRecycler.isNotEmpty) {
+      payload['recycler_id'] = effectiveRecycler;
+    }
+    return _tryLiveServerPush(
+      refNo: handoverRefNo,
+      collectorId: collectorId,
+      lotId: trace.lotId,
+      clientLotUuid: txRow?.clientLotUuid ?? trace.lotId,
+      recyclerId: effectiveRecycler,
+      payload: payload,
+      qrPayloadStr: trace.qrPayload,
+    );
+  }
+
+  Future<bool> _tryLiveServerPush({
+    required String refNo,
+    required String collectorId,
+    required String lotId,
+    required String clientLotUuid,
+    required String? recyclerId,
+    required Map<String, dynamic> payload,
+    required String qrPayloadStr,
+    String? syncClientTxId,
+  }) async {
     final urlsToTry = [
       AppConfig.apiBaseUrl,
       ...AppConfig.candidateUrls,
@@ -223,31 +276,69 @@ class OfflineHandoverService {
     final headers = await SessionService.getAuthHeaders();
     for (final base in urlsToTry.toSet()) {
       try {
-        final body = jsonEncode({
-          'operations': [
-            {
-              'client_tx_id': payload['lot_id'] ?? refNo,
-              'action': 'record_handover',
-              'payload': payload,
-              'client_timestamp': DateTime.now().toUtc().toIso8601String(),
-            }
-          ]
-        });
-        final response = await http
+        // Step A: Push lot first so recycler's Matched Lots has it with recycler_id
+        await http
             .post(
-              Uri.parse('$base/sync/push'),
+              Uri.parse('$base/lots'),
               headers: headers,
-              body: body,
+              body: jsonEncode({
+                'lot_id': lotId,
+                'client_lot_id': clientLotUuid,
+                if (recyclerId != null && recyclerId.isNotEmpty) 'recycler_id': recyclerId,
+                'category': payload['category'] ?? 'PCB',
+                'weight_kg': payload['weight_kg'] ?? 1.0,
+                'quoted_price': payload['quoted_price'] ?? 0.0,
+                'collection_lat': payload['gps_lat'] ?? 19.0760,
+                'collection_lng': payload['gps_lng'] ?? 72.8777,
+                'photo_hashes': payload['photo_hashes'] ?? <String>[],
+                'created_at_utc': payload['timestamp'],
+              }),
             )
-            .timeout(const Duration(seconds: 4));
-        if (response.statusCode == 200 || response.statusCode == 201) {
+            .timeout(const Duration(seconds: 15));
+
+        // Step B: Push handover record directly to POST /handover
+        final handoverRes = await http
+            .post(
+              Uri.parse('$base/handover'),
+              headers: headers,
+              body: jsonEncode({
+                'lot_id': lotId,
+                'short_code': refNo,
+                if (recyclerId != null && recyclerId.isNotEmpty) 'recycler_id': recyclerId,
+                'collector_id': collectorId,
+                'category': payload['category'] ?? 'PCB',
+                'weight_kg': payload['weight_kg'] ?? 1.0,
+                'quoted_price': payload['quoted_price'] ?? 0.0,
+                'gps_lat': payload['gps_lat'] ?? 19.0760,
+                'gps_lng': payload['gps_lng'] ?? 72.8777,
+                'photo_hashes': payload['photo_hashes'] ?? <String>[],
+                'timestamp': payload['timestamp'],
+                'qr_payload': qrPayloadStr,
+                'signature': payload['signature'],
+              }),
+            )
+            .timeout(const Duration(seconds: 15));
+
+        if (handoverRes.statusCode == 200 || handoverRes.statusCode == 201) {
+          await (_db.update(_db.localTraceability)
+                ..where((t) => t.handoverRefNo.equals(refNo)))
+              .write(const LocalTraceabilityCompanion(isSynced: Value(true)));
+          await (_db.update(_db.localTransactions)
+                ..where((t) => t.lotId.equals(lotId)))
+              .write(const LocalTransactionsCompanion(isSynced: Value(true)));
+          if (syncClientTxId != null) {
+            await (_db.update(_db.syncQueueEntries)
+                  ..where((s) => s.clientTxId.equals(syncClientTxId)))
+                .write(const SyncQueueEntriesCompanion(status: Value('completed')));
+          }
           debugPrint('[OfflineHandoverService] Live push succeeded → $base for ref $refNo');
-          return;
+          return true;
         }
       } catch (e) {
         debugPrint('[OfflineHandoverService] Live push error on $base: $e');
       }
     }
+    return false;
   }
 
   /// Confirms handover offline by scanning QR or typing 6-char ref code.

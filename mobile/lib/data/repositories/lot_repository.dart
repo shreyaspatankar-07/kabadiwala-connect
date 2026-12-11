@@ -122,6 +122,7 @@ class LotRepository {
         // Send complete payload matching what the sync queue also sends.
         // The LotCreate schema accepts all these field names via AliasChoices.
         final lotBody = jsonEncode({
+          'lot_id': payload['lot_id'],
           'client_lot_id': payload['client_lot_id'],
           'category': payload['category'],
           'sub_category': payload['sub_category'],
@@ -141,7 +142,7 @@ class LotRepository {
               headers: headers,
               body: lotBody,
             )
-            .timeout(const Duration(seconds: 5));
+            .timeout(const Duration(seconds: 15));
 
         debugPrint('[LotRepository] Live push → $base status=${response.statusCode}');
 

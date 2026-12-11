@@ -223,3 +223,102 @@ async def test_seed_multi_recyclers_removes_legacy_recyclers(db_session: AsyncSe
         "Authorized Recycler B",
         "Authorized Recycler C",
     ]
+
+
+@pytest.mark.asyncio
+async def test_collector_handover_sync_lookup_and_pickups_alias(db_session: AsyncSession):
+    from app.data_pipeline.multi_recycler_seed import seed_multi_recyclers
+
+    await seed_multi_recyclers(db_session)
+    user_a = User(
+        email="rec-a-sync@test.in",
+        role=UserRole.RECYCLER,
+        recycler_id="REC-A",
+        hashed_password="x",
+        is_active=True,
+    )
+    db_session.add(user_a)
+    await db_session.commit()
+
+    async def override_db():
+        yield db_session
+
+    app.dependency_overrides[get_db] = override_db
+    token_a = create_access_token(
+        subject=str(user_a.id),
+        role="recycler",
+        extra_claims={"recycler_id": "REC-A"},
+    )
+
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            # 1. Mobile collector pushes lot + handover code 3ZRAL3 for REC-A
+            lot_res = await client.post(
+                "/api/v1/lots",
+                json={
+                    "lot_id": "KC-MH-2612-3ZRAL",
+                    "client_lot_id": "client-uuid-3zral3",
+                    "recycler_id": "REC-A",
+                    "category": "PCB",
+                    "weight_kg": 4.5,
+                    "quoted_price": 1890.0,
+                    "collection_lat": 19.076,
+                    "collection_lng": 72.8777,
+                },
+            )
+            assert lot_res.status_code == 201
+            assert lot_res.json()["lot_id"] == "KC-MH-2612-3ZRAL"
+            assert lot_res.json()["recycler_id"] == "REC-A"
+
+            hnd_res = await client.post(
+                "/api/v1/handover",
+                json={
+                    "lot_id": "KC-MH-2612-3ZRAL",
+                    "short_code": "3ZRAL3",
+                    "recycler_id": "REC-A",
+                    "collector_id": "KC-C-DEMO99",
+                    "category": "PCB",
+                    "weight_kg": 4.5,
+                    "quoted_price": 1890.0,
+                },
+            )
+            assert hnd_res.status_code == 201
+            assert hnd_res.json()["handover_ref_no"] == "3ZRAL3"
+
+            # 2. Both /handover/lookup/3ZRAL3 and /verify/3ZRAL3 resolve cleanly
+            lookup_res = await client.get("/api/v1/handover/lookup/3ZRAL3")
+            assert lookup_res.status_code == 200
+            assert lookup_res.json()["lot_id"] == "KC-MH-2612-3ZRAL"
+
+            verify_res = await client.get("/api/v1/verify/3ZRAL3")
+            assert verify_res.status_code == 200
+            assert verify_res.json()["is_valid"] is True
+
+            # 3. REC-A's Matched Lots immediately contains the synced lot
+            lots_a = await client.get(
+                "/api/v1/lots",
+                headers={"Authorization": f"Bearer {token_a}"},
+            )
+            assert lots_a.status_code == 200
+            assert any(item["lot_id"] == "KC-MH-2612-3ZRAL" for item in lots_a.json())
+
+            # 4. Citizen /pickups POST & GET alias works
+            pk_post = await client.post(
+                "/api/v1/pickups",
+                json={
+                    "lat": 19.076,
+                    "lng": 72.8777,
+                    "address": "Dadar West, Mumbai",
+                    "photos": ["https://example.com/scrap.jpg"],
+                    "phone": "+919820012345",
+                    "otp": "123456",
+                    "weight_category": "5–20 kg",
+                    "preferred_time_slot": "Immediate (Next 2 Hours)",
+                },
+            )
+            assert pk_post.status_code == 201
+            pk_list = await client.get("/api/v1/pickups")
+            assert pk_list.status_code == 200
+            assert any(p["address_text"] == "Dadar West, Mumbai" for p in pk_list.json())
+    finally:
+        app.dependency_overrides.clear()

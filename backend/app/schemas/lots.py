@@ -6,10 +6,20 @@ from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 
 
 class LotCreate(BaseModel):
+    lot_id: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("lot_id", "lotId"),
+        description="Optional client-assigned lot_id (e.g. KC-MH-2612-XXXXX)",
+    )
     client_lot_id: str = Field(
         ...,
         validation_alias=AliasChoices("client_lot_id", "client_tx_id", "clientLotUuid"),
         description="Client-generated unique UUID for offline idempotency",
+    )
+    recycler_id: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("recycler_id", "recyclerId"),
+        description="Selected authorized recycler ID (e.g. REC-A)",
     )
     category: str = Field(..., max_length=50)
     weight_kg: float = Field(

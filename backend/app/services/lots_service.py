@@ -164,32 +164,43 @@ class LotsService:
                 logger.info("[lots] idempotent replay lot_id=%s — skipping broadcast", existing_lot_id)
                 return cls._to_response(lot)
 
-        # 2. Generate deterministic human-friendly lot ID
+        # 2. Use client-supplied lot_id if present, otherwise generate deterministic lot ID
         created_dt = data.created_at_utc or datetime.now(UTC)
-        prefix = f"KC-MH-{created_dt.strftime('%y%m')}"
-        digest = (
-            hashlib.sha256(f"{collector_id}:{data.client_lot_id}".encode()).hexdigest()[:6].upper()
-        )
-        lot_id = f"{prefix}-{digest}"
+        if data.lot_id and data.lot_id.strip():
+            lot_id = data.lot_id.strip()
+        else:
+            prefix = f"KC-MH-{created_dt.strftime('%y%m')}"
+            digest = (
+                hashlib.sha256(f"{collector_id}:{data.client_lot_id}".encode()).hexdigest()[:6].upper()
+            )
+            lot_id = f"{prefix}-{digest}"
 
         # 3. Check if transaction with this lot_id exists
         res_tx = await db.execute(select(Transaction).where(Transaction.lot_id == lot_id))
         existing_tx = res_tx.scalar_one_or_none()
         if existing_tx:
+            if data.recycler_id and not existing_tx.recycler_id:
+                existing_tx.recycler_id = data.recycler_id
+                if existing_tx.transaction_status == TransactionStatus.LISTED:
+                    existing_tx.transaction_status = TransactionStatus.MATCHED
+                await db.commit()
+                await db.refresh(existing_tx)
             logger.info("[lots] lot_id already exists=%s — skipping broadcast", lot_id)
             return cls._to_response(existing_tx)
 
         # 4. Create new transaction
         pt = WKTElement(f"POINT({data.collection_lng} {data.collection_lat})", srid=4326)
+        initial_status = TransactionStatus.MATCHED if data.recycler_id else TransactionStatus.LISTED
         lot = Transaction(
             lot_id=lot_id,
             collector_id=collector_id,
+            recycler_id=data.recycler_id,
             category=data.category,
             weight_kg=data.weight_kg,
             quoted_price=data.quoted_price,
             collection_location=pt,
             created_at=created_dt,
-            transaction_status=TransactionStatus.LISTED,
+            transaction_status=initial_status,
             payment_status=PaymentStatus.PENDING,
         )
         db.add(lot)

@@ -70,9 +70,25 @@ async def create_lot(
     db: Annotated[AsyncSession, Depends(get_db)],
     current_user: Annotated[User | None, Depends(get_optional_current_user)] = None,
 ):
+    from sqlalchemy import select
+    from app.models.schema import Collector, PreferredLanguage
+
     effective_collector_id = "KC-C-7821"
     if current_user and current_user.collector_id:
         effective_collector_id = current_user.collector_id
+
+    col_res = await db.execute(
+        select(Collector).where(Collector.collector_id == effective_collector_id)
+    )
+    if col_res.scalar_one_or_none() is None:
+        db.add(
+            Collector(
+                collector_id=effective_collector_id,
+                preferred_language=PreferredLanguage.MR,
+                operating_area="Maharashtra",
+            )
+        )
+        await db.flush()
 
     return await LotsService.create_or_get_lot(effective_collector_id, data, db)
 

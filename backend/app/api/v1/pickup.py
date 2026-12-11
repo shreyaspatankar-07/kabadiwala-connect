@@ -24,6 +24,7 @@ from app.schemas.pickup import (
 )
 
 router = APIRouter(prefix="/pickup", tags=["Citizen Doorstep Pickup"])
+pickups_alias_router = APIRouter(prefix="/pickups", tags=["Citizen Doorstep Pickup"])
 
 
 def _extract_lat_lng(location) -> tuple[float, float]:
@@ -77,6 +78,12 @@ def _to_response_dto(
     response_model=PickupResponseSchema,
     status_code=status.HTTP_201_CREATED,
     include_in_schema=False,
+)
+@pickups_alias_router.post(
+    "",
+    response_model=PickupResponseSchema,
+    status_code=status.HTTP_201_CREATED,
+    summary="Create citizen pickup request (pickups alias)",
 )
 async def create_pickup_request(
     payload: PickupCreateSchema,
@@ -173,6 +180,36 @@ async def get_my_pickup_requests(
     result = await db.execute(stmt)
     pickups = result.scalars().all()
     return [_to_response_dto(p) for p in pickups]
+
+
+@pickups_alias_router.get(
+    "",
+    response_model=list[PickupResponseSchema],
+    summary="List open citizen doorstep pickups (newest first)",
+)
+async def list_open_pickups(
+    db: Annotated[AsyncSession, Depends(get_db)],
+    lat: float | None = Query(default=None, ge=-90.0, le=90.0),
+    lng: float | None = Query(default=None, ge=-180.0, le=180.0),
+    radius_meters: float = Query(default=50000.0, gt=0),
+) -> list[PickupResponseSchema]:
+    stmt = (
+        select(PickupRequest)
+        .where(PickupRequest.status.in_([PickupStatus.CREATED, PickupStatus.DISPATCHED]))
+        .order_by(PickupRequest.created_at.desc())
+        .limit(50)
+    )
+    result = await db.execute(stmt)
+    pickups = result.scalars().all()
+    if lat is not None and lng is not None:
+        radius_km = radius_meters / 1000.0
+        filtered = []
+        for req in pickups:
+            r_lat, r_lng = _extract_lat_lng(req.location)
+            if haversine_distance_km(lat, lng, r_lat, r_lng) <= radius_km:
+                filtered.append(_to_response_dto(req, collector_lat=lat, collector_lng=lng))
+        return filtered
+    return [_to_response_dto(req) for req in pickups]
 
 
 @router.get(

@@ -127,7 +127,7 @@ class _HandoverReceiptCardState extends State<HandoverReceiptCard> {
                       Icon(Icons.verified_user_rounded, color: Color(0xFF16A34A), size: 18),
                       SizedBox(width: 6),
                       Text(
-                        'JNARDDC / E-Waste EPR Certified',
+                        'CPCB / E-Waste EPR Certified',
                         style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w900,

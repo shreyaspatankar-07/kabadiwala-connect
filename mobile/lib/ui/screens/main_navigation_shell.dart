@@ -79,6 +79,7 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
   SyncEngine? _syncEngine;
   StreamSubscription<SyncEngineState>? _syncSub;
   RealtimeChannel? _pickupRealtimeChannel;
+  Timer? _pickupPollTimer;
   PickupDispatchNotifier? _fallbackPickupNotifier;
   bool _isPickupDialogOpen = false;
 
@@ -146,6 +147,7 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
         debugPrint('[MainNavigationShell] SyncEngine init fallback: $e');
       }
       _initRealtimePickupSubscription();
+      _startPickupPolling();
     }
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -162,6 +164,62 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
         _activeLocale = widget.initialLocale;
       });
       widget.audioService.setLocale(widget.initialLocale);
+    }
+  }
+
+  void _startPickupPolling() {
+    _pickupPollTimer?.cancel();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(_pollForNewPickups());
+    });
+    _pickupPollTimer = Timer.periodic(
+      const Duration(seconds: 12),
+      (_) => unawaited(_pollForNewPickups()),
+    );
+  }
+
+  Future<void> _pollForNewPickups() async {
+    if (!mounted || _isTestEnv) return;
+    try {
+      final notifier = _resolvePickupNotifier();
+      final loc = await const LocationService().getCurrentOrFallbackLocation();
+      final queryLat = loc.latitude != 0.0 ? loc.latitude : 19.0760;
+      final queryLng = loc.longitude != 0.0 ? loc.longitude : 72.8777;
+      await notifier.fetchNearbyPickups(
+        lat: queryLat,
+        lng: queryLng,
+        radiusMeters: 50000.0,
+        playAudioAlert: true,
+      );
+      final incoming = notifier.currentState.latestNewPickup;
+      if (incoming != null && mounted && !_isPickupDialogOpen) {
+        unawaited(HapticService.heavyImpact());
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: AppTheme.greenGoEarn,
+            duration: const Duration(seconds: 6),
+            content: Text(
+              _activeLocale == 'mr'
+                  ? 'नवीन घरपोच पिकअप विनंती: ${incoming.addressText ?? incoming.publicCode}'
+                  : (_activeLocale == 'hi'
+                      ? 'नई डोरस्टेप पिकअप रिक्वेस्ट: ${incoming.addressText ?? incoming.publicCode}'
+                      : 'New doorstep pickup: ${incoming.addressText ?? incoming.publicCode}'),
+            ),
+            action: SnackBarAction(
+              label: 'VIEW',
+              textColor: Colors.white,
+              onPressed: () {
+                if (mounted && !_isPickupDialogOpen) {
+                  _showPickupAlertDialog(context, _activeLocale, incoming);
+                }
+              },
+            ),
+          ),
+        );
+        await _showPickupAlertDialog(context, _activeLocale, incoming);
+      }
+    } catch (e) {
+      debugPrint('[MainNavigationShell] _pollForNewPickups error: $e');
     }
   }
 
@@ -273,6 +331,7 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
   @override
   void dispose() {
     _syncSub?.cancel();
+    _pickupPollTimer?.cancel();
     _pickupRealtimeChannel?.unsubscribe();
     _syncEngine?.dispose();
     _fallbackPickupNotifier?.dispose();
