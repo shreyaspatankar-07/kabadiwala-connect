@@ -261,6 +261,45 @@ export async function overridePriceApi(data: {
   }
 }
 
+export async function updateRecyclerApi(
+  recyclerId: string,
+  profile: {
+    name?: string;
+    phone?: string;
+    materialsAccepted?: EwasteCategory[];
+    pickupAvailable?: boolean;
+    pickupRadiusKm?: number;
+    serviceAreaDistricts?: string[];
+    offeredRates?: Record<string, number>;
+  }
+): Promise<boolean> {
+  try {
+    const payload: Record<string, unknown> = {};
+    if (profile.name !== undefined) payload.name = profile.name;
+    if (profile.phone !== undefined) payload.phone = profile.phone;
+    if (profile.materialsAccepted !== undefined) {
+      payload.materials_accepted = profile.materialsAccepted;
+    }
+    if (profile.pickupAvailable !== undefined) payload.pickup_available = profile.pickupAvailable;
+    if (profile.pickupRadiusKm !== undefined) payload.pickup_radius_km = profile.pickupRadiusKm;
+    if (profile.serviceAreaDistricts !== undefined) {
+      payload.service_area = { districts: profile.serviceAreaDistricts };
+    }
+    if (profile.offeredRates !== undefined) payload.offered_rates = profile.offeredRates;
+
+    const res = await fetch(`${API_BASE}/recyclers/${encodeURIComponent(recyclerId)}`, {
+      method: "PUT",
+      headers: getAuthHeaders(),
+      body: JSON.stringify(payload),
+    });
+
+    return res.ok;
+  } catch (err) {
+    console.warn("updateRecyclerApi error:", err);
+    return false;
+  }
+}
+
 export async function confirmHandoverApi(payload: {
   handoverRefNo: string;
   measuredWeightKg: number;

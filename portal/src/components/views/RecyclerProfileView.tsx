@@ -3,7 +3,12 @@
 import React, { useState, useEffect, useCallback } from "react";
 import { useAuth } from "../../context/AuthContext";
 import { useLanguage } from "../../context/LanguageContext";
-import { mockRecyclerProfile, overridePriceApi, fetchPriceBoardApi } from "../../lib/api";
+import {
+  mockRecyclerProfile,
+  overridePriceApi,
+  fetchPriceBoardApi,
+  updateRecyclerApi,
+} from "../../lib/api";
 import { useRealtimeSync } from "../../lib/useRealtimeSync";
 import { EwasteCategory, RecyclerProfile } from "../../lib/types";
 import {
@@ -122,7 +127,7 @@ export function RecyclerProfileView() {
     setSaveSuccess(false);
 
     const activeDistrict = profile.serviceAreaDistricts[0] || "Mumbai";
-    const recyclerId = user?.recyclerId || profile.id;
+    const recyclerId = user?.recyclerId || profile.id || "REC-ECO-01";
     const syncPromises = Object.entries(profile.offeredRates).map(([category, rate]) => {
       if (rate > 0) {
         return overridePriceApi({
@@ -136,10 +141,20 @@ export function RecyclerProfileView() {
       return Promise.resolve(true);
     });
 
+    const profileSaved = await updateRecyclerApi(recyclerId, {
+      name: profile.name,
+      phone: profile.phone,
+      materialsAccepted: profile.materialsAccepted,
+      pickupAvailable: profile.pickupAvailable,
+      pickupRadiusKm: profile.pickupRadiusKm,
+      serviceAreaDistricts: profile.serviceAreaDistricts,
+      offeredRates: profile.offeredRates,
+    });
+
     const results = await Promise.all(syncPromises);
     setIsSaving(false);
 
-    if (results.some((ok) => !ok)) {
+    if (!profileSaved || results.some((ok) => !ok)) {
       setSaveError(
         t.saveRatesFailed
       );
@@ -192,6 +207,26 @@ export function RecyclerProfileView() {
           <span>{t.eprAuthDocHeading}</span>
         </h3>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+          <div>
+            <label className="text-slate-400 block font-bold mb-1">{t.fullName}</label>
+            <input
+              type="text"
+              value={profile.name}
+              onChange={(e) => setProfile((prev) => ({ ...prev, name: e.target.value }))}
+              data-testid="input-recycler-name"
+              className="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-2 text-white font-semibold"
+            />
+          </div>
+          <div>
+            <label className="text-slate-400 block font-bold mb-1">{t.phoneNumber}</label>
+            <input
+              type="tel"
+              value={profile.phone}
+              onChange={(e) => setProfile((prev) => ({ ...prev, phone: e.target.value }))}
+              data-testid="input-recycler-phone"
+              className="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-2 text-white font-semibold"
+            />
+          </div>
           <div>
             <label className="text-slate-400 block font-bold mb-1">{t.authorizationNumber}</label>
             <input
