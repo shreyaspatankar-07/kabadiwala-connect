@@ -41,6 +41,15 @@ export function getAuthHeaders(): Record<string, string> {
   return headers;
 }
 
+export function handleAuthStatus(res: Response): void {
+  if (res.status === 401 && typeof window !== "undefined") {
+    localStorage.removeItem("kc_portal_session");
+    if (window.location.pathname !== "/") {
+      window.location.href = "/";
+    }
+  }
+}
+
 // Supabase Storage CDN endpoint for scrap photo audit assets
 const SUPABASE_STORAGE_URL =
   process.env.NEXT_PUBLIC_SUPABASE_STORAGE_URL ||
@@ -75,7 +84,11 @@ export function getCategoryPhotoUrl(category: string, photoHash?: string): strin
 
 export async function fetchLiveLots(): Promise<MatchedLot[]> {
   try {
-    const res = await fetch(`${API_BASE}/lots`, { cache: "no-store" });
+    const res = await fetch(`${API_BASE}/lots`, {
+      headers: getAuthHeaders(),
+      cache: "no-store",
+    });
+    handleAuthStatus(res);
     if (!res.ok) return [];
     const data = await res.json();
     if (!Array.isArray(data)) return [];
@@ -314,7 +327,7 @@ export async function confirmHandoverApi(payload: {
       handover_ref_no: payload.handoverRefNo,
       measured_weight_kg: payload.measuredWeightKg,
       final_price: payload.finalPrice,
-      recycler_id: payload.recyclerId || "REC-ECO-01",
+      recycler_id: payload.recyclerId,
     }),
   });
 
@@ -330,9 +343,16 @@ export async function confirmHandoverApi(payload: {
   return await res.json();
 }
 
-export async function fetchSettledLotsApi(): Promise<HandoverRecord[]> {
+export async function fetchSettledLotsApi(
+  settled: boolean | "all" = true
+): Promise<HandoverRecord[]> {
   try {
-    const res = await fetch(`${API_BASE}/lots?settled=true`, { cache: "no-store" });
+    const query = settled === "all" ? "" : `?settled=${settled}`;
+    const res = await fetch(`${API_BASE}/lots${query}`, {
+      headers: getAuthHeaders(),
+      cache: "no-store",
+    });
+    handleAuthStatus(res);
     if (!res.ok) return mockHandoverRecords;
     const data = await res.json();
     if (!Array.isArray(data)) return mockHandoverRecords;
@@ -676,6 +696,115 @@ export async function trackPickupRequest(publicCode: string): Promise<CitizenPic
   }
 
   return res.json();
+}
+
+export interface RecyclerRateCardResponse {
+  recycler_id: string;
+  recycler_name: string;
+  authorization_number: string;
+  authorization_valid_till: string;
+  materials_accepted: string[];
+  service_area: { districts?: string[] };
+  offered_rates: Record<string, number>;
+  updated_at: string;
+}
+
+export async function fetchRecyclerRateCardApi(
+  recyclerId?: string
+): Promise<RecyclerRateCardResponse | null> {
+  try {
+    const endpoint = recyclerId
+      ? `${API_BASE}/recyclers/${encodeURIComponent(recyclerId)}/rate-card`
+      : `${API_BASE}/recyclers/me/rate-card`;
+    const res = await fetch(endpoint, {
+      headers: getAuthHeaders(),
+      cache: "no-store",
+    });
+    handleAuthStatus(res);
+    if (!res.ok) return null;
+    return await res.json();
+  } catch (err) {
+    console.warn("fetchRecyclerRateCardApi error:", err);
+    return null;
+  }
+}
+
+export interface RecoveredFractionsPayload {
+  copper_kg: number;
+  iron_kg: number;
+  aluminium_kg: number;
+  precious_metals_g: number;
+  hazardous_residue_kg: number;
+}
+
+export async function updateDownstreamStatusApi(
+  lotId: string,
+  status: string,
+  recoveredFractions?: RecoveredFractionsPayload
+): Promise<boolean> {
+  try {
+    const res = await fetch(`${API_BASE}/handover/${encodeURIComponent(lotId)}/downstream`, {
+      method: "POST",
+      headers: getAuthHeaders(),
+      body: JSON.stringify({
+        status,
+        ...(recoveredFractions ? { recovered_fractions: recoveredFractions } : {}),
+      }),
+    });
+    handleAuthStatus(res);
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+export async function fetchDownstreamFractionsApi(
+  recyclerId: string
+): Promise<Record<string, RecoveredFractionsPayload>> {
+  try {
+    const res = await fetch(
+      `${API_BASE}/compliance/${encodeURIComponent(recyclerId)}/downstream-fractions`,
+      { headers: getAuthHeaders(), cache: "no-store" }
+    );
+    handleAuthStatus(res);
+    if (!res.ok) return {};
+    const data = await res.json();
+    return data?.fractions || {};
+  } catch {
+    return {};
+  }
+}
+
+export async function fetchComplianceAuditApi(recyclerId: string): Promise<any | null> {
+  try {
+    const res = await fetch(`${API_BASE}/compliance/${encodeURIComponent(recyclerId)}`, {
+      headers: getAuthHeaders(),
+      cache: "no-store",
+    });
+    handleAuthStatus(res);
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
+export async function updateComplianceAuditApi(
+  recyclerId: string,
+  payload: Record<string, unknown>
+): Promise<any | null> {
+  try {
+    const res = await fetch(`${API_BASE}/compliance/${encodeURIComponent(recyclerId)}`, {
+      method: "PUT",
+      headers: getAuthHeaders(),
+      body: JSON.stringify(payload),
+    });
+    handleAuthStatus(res);
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  }
 }
 
 export async function fetchMyPickupRequests(phone?: string): Promise<CitizenPickupResponse[]> {

@@ -61,3 +61,14 @@ class RecyclerResponse(BaseModel):
 
 class RecyclerNearbyResponse(RecyclerResponse):
     distance_km: float
+
+
+class RecyclerRateCardResponse(BaseModel):
+    recycler_id: str
+    recycler_name: str
+    authorization_number: str
+    authorization_valid_till: date
+    materials_accepted: list[str]
+    service_area: dict[str, Any]
+    offered_rates: dict[str, float]
+    updated_at: datetime

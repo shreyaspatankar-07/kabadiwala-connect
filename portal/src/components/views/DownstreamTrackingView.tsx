@@ -1,23 +1,59 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect, useCallback } from "react";
+import { useAuth } from "../../context/AuthContext";
 import { useLanguage } from "../../context/LanguageContext";
-import { mockHandoverRecords } from "../../lib/api";
+import { formatEnumLabel } from "../../lib/i18n";
+import {
+  mockHandoverRecords,
+  fetchSettledLotsApi,
+  fetchDownstreamFractionsApi,
+  updateDownstreamStatusApi,
+  RecoveredFractionsPayload,
+} from "../../lib/api";
 import { HandoverRecord } from "../../lib/types";
 import {
   Truck,
   CheckCircle2,
   FileCheck,
   Flame,
-  ArrowRight,
-  ShieldCheck,
+  Save,
 } from "lucide-react";
 
+const EMPTY_FRACTIONS: RecoveredFractionsPayload = {
+  copper_kg: 0,
+  iron_kg: 0,
+  aluminium_kg: 0,
+  precious_metals_g: 0,
+  hazardous_residue_kg: 0,
+};
+
 export function DownstreamTrackingView() {
+  const { user } = useAuth();
   const { t } = useLanguage();
   const [records, setRecords] = useState<HandoverRecord[]>(mockHandoverRecords);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [pendingStages, setPendingStages] = useState<Record<string, string>>({});
+  const [fractionsByLot, setFractionsByLot] = useState<Record<string, RecoveredFractionsPayload>>({});
+
+  const loadDownstreamData = useCallback(async () => {
+    try {
+      const lots = await fetchSettledLotsApi("all");
+      if (lots && lots.length > 0) {
+        setRecords(lots);
+      }
+      if (user?.recyclerId) {
+        const savedFractions = await fetchDownstreamFractionsApi(user.recyclerId);
+        if (savedFractions && Object.keys(savedFractions).length > 0) {
+          setFractionsByLot(savedFractions);
+        }
+      }
+    } catch {}
+  }, [user?.recyclerId]);
+
+  useEffect(() => {
+    loadDownstreamData();
+  }, [loadDownstreamData]);
 
   const stages = [
     { id: "received", label: t.stageReceived, icon: Truck },
@@ -26,14 +62,52 @@ export function DownstreamTrackingView() {
     { id: "certificate_issued", label: t.stageCertified, icon: FileCheck },
   ];
 
-  const handleUpdateStage = (refNo: string, newStage?: string) => {
+  const handleFractionChange = (
+    lotId: string,
+    field: keyof RecoveredFractionsPayload,
+    raw: string
+  ) => {
+    const val = Math.max(0, parseFloat(raw) || 0);
+    setFractionsByLot((prev) => ({
+      ...prev,
+      [lotId]: {
+        ...(prev[lotId] || EMPTY_FRACTIONS),
+        [field]: val,
+      },
+    }));
+  };
+
+  const handleUpdateStage = async (refNo: string, newStage?: string) => {
+    const targetRec = records.find((r) => r.handoverRefNo === refNo);
     const stageToApply = newStage || pendingStages[refNo] || "dismantled";
+    const lotFractions = targetRec ? fractionsByLot[targetRec.lotId] : undefined;
+
+    if (targetRec) {
+      await updateDownstreamStatusApi(
+        targetRec.lotId,
+        stageToApply,
+        stageToApply === "processed" ? lotFractions : undefined
+      );
+    }
+
     setRecords((prev) =>
       prev.map((r) =>
         r.handoverRefNo === refNo ? { ...r, downstreamStatus: stageToApply as any } : r
       )
     );
     setSuccessMsg(`Lot ${refNo} ${t.stageAdvancedMsg} ${stageToApply.toUpperCase()}`);
+    setTimeout(() => setSuccessMsg(null), 4000);
+  };
+
+  const handleSaveFractions = async (rec: HandoverRecord) => {
+    const lotFractions = fractionsByLot[rec.lotId] || EMPTY_FRACTIONS;
+    await updateDownstreamStatusApi(rec.lotId, "processed", lotFractions);
+    setRecords((prev) =>
+      prev.map((r) =>
+        r.handoverRefNo === rec.handoverRefNo ? { ...r, downstreamStatus: "processed" } : r
+      )
+    );
+    setSuccessMsg(`${t.fractionsSavedMsg} ${rec.lotId}`);
     setTimeout(() => setSuccessMsg(null), 4000);
   };
 
@@ -76,7 +150,7 @@ export function DownstreamTrackingView() {
                     </span>
                   </div>
                   <p className="text-xs text-slate-400 mt-0.5">
-                    {rec.category} • {rec.measuredWeightKg} kg • {t.finalPayoutInline} ₹{rec.finalPrice}
+                    {formatEnumLabel(rec.category, t as unknown as Record<string, string>)} • {rec.measuredWeightKg} kg • {t.finalPayoutInline} ₹{rec.finalPrice}
                   </p>
                 </div>
 
@@ -147,6 +221,49 @@ export function DownstreamTrackingView() {
                     </div>
                   );
                 })}
+              </div>
+
+              {/* Step 3: Shredded & Recovered Metal Fractions */}
+              <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-4 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <h4 className="text-xs font-extrabold text-emerald-400 uppercase tracking-wider">
+                    {t.recoveredFractionsHeading}
+                  </h4>
+                  <button
+                    type="button"
+                    data-testid={`btn-save-fractions-${rec.lotId}`}
+                    onClick={() => handleSaveFractions(rec)}
+                    className="bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-bold px-3 py-1.5 rounded-lg flex items-center space-x-1.5 w-fit transition"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    <span>{t.saveRecoveredFractions}</span>
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+                  {(
+                    [
+                      ["copper_kg", t.copperKg],
+                      ["iron_kg", t.ironKg],
+                      ["aluminium_kg", t.aluminiumKg],
+                      ["precious_metals_g", t.preciousMetalsG],
+                      ["hazardous_residue_kg", t.hazardousResidueKg],
+                    ] as const
+                  ).map(([field, label]) => (
+                    <div key={field}>
+                      <label className="block text-[10px] font-bold text-slate-400 mb-1">
+                        {label}
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.1"
+                        value={(fractionsByLot[rec.lotId] || EMPTY_FRACTIONS)[field]}
+                        onChange={(e) => handleFractionChange(rec.lotId, field, e.target.value)}
+                        className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-bold text-white focus:outline-none focus:border-emerald-500"
+                      />
+                    </div>
+                  ))}
+                </div>
               </div>
             </div>
           );

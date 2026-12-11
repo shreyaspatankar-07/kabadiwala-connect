@@ -234,6 +234,18 @@ async def lifespan(app: FastAPI):
             exc,
         )
 
+    # Idempotent multi-recycler seed (REC-A, REC-B, REC-C)
+    try:
+        from app.data_pipeline.multi_recycler_seed import seed_multi_recyclers
+
+        async with AsyncSessionLocal() as session:
+            await seed_multi_recyclers(session)
+            await session.commit()
+        logger.info("Multi-recycler seed completed (REC-A, REC-B, REC-C).")
+    except Exception as exc:
+        # Never fail boot if seed temporarily fails (DB warming up, etc.)
+        logger.warning("Multi-recycler seed skipped/failed: %s", exc)
+
     # Initialize global FraudAnomalyDetector instance with live thresholds
     models_dir = _resolve_ml_models_dir()
     fraud_detector = FraudAnomalyDetector(
@@ -294,6 +306,7 @@ cors_origins = [
     "http://localhost:3001",
     "http://127.0.0.1:3001",
     "https://kabadiwala-backend.onrender.com",
+    "https://kabadiwala-backend-j5br.onrender.com",
     "https://kabadiwalaconnect.xyz",
     "https://www.kabadiwalaconnect.xyz",
 ]

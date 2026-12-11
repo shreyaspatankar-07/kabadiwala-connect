@@ -4,6 +4,7 @@ from fastapi import APIRouter
 
 from app.api.v1.auth import router as auth_router
 from app.api.v1.collectors import router as collectors_router
+from app.api.v1.compliance import router as compliance_router
 from app.api.v1.handover import router as handover_router
 from app.api.v1.ledger import router as ledger_router
 from app.api.v1.lots import router as lots_router
@@ -32,4 +33,5 @@ api_v1_router.include_router(verify_router)
 api_v1_router.include_router(ml_router)
 api_v1_router.include_router(safety_router)
 api_v1_router.include_router(collectors_router)
+api_v1_router.include_router(compliance_router)
 api_v1_router.include_router(pickup_router)

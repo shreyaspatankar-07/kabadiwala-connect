@@ -13,6 +13,7 @@ import {
   AlertTriangle,
   TrendingUp,
   ShieldAlert,
+  ShieldCheck,
   BarChart3,
   Clock,
   Award,
@@ -42,6 +43,7 @@ export function Sidebar({ activeTab, setActiveTab }: SidebarProps) {
     { id: "handover", label: t.navHandover, icon: QrCode },
     { id: "downstream", label: t.navDownstream, icon: Truck },
     { id: "profile", label: t.navProfile, icon: FileBadge },
+    { id: "audits", label: t.navComplianceAudits, icon: ShieldCheck },
   ];
 
   const adminNavItems = [

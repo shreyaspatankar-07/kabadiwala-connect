@@ -53,11 +53,23 @@ class HandoverConfirmResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class RecoveredFractions(BaseModel):
+    copper_kg: float = Field(default=0.0, ge=0.0)
+    iron_kg: float = Field(default=0.0, ge=0.0)
+    aluminium_kg: float = Field(default=0.0, ge=0.0)
+    precious_metals_g: float = Field(default=0.0, ge=0.0)
+    hazardous_residue_kg: float = Field(default=0.0, ge=0.0)
+
+
 class DownstreamStatusUpdate(BaseModel):
     status: str = Field(
         ...,
         pattern=r"^(received|dismantled|processed|certificate_issued)$",
         description="EPR downstream processing lifecycle stage",
+    )
+    recovered_fractions: RecoveredFractions | None = Field(
+        default=None,
+        description="Recovered metal & residue fractions recorded at Step 3 (processed)",
     )
 
 
@@ -65,6 +77,7 @@ class DownstreamStatusResponse(BaseModel):
     lot_id: str
     downstream_status: str
     updated_at: datetime
+    recovered_fractions: RecoveredFractions | None = None
 
 
 class HandoverVerificationResponse(BaseModel):

@@ -325,6 +325,14 @@ async def seed_demo_data(db: AsyncSession) -> dict[str, int]:
     seeded_counts["recyclers"] = recycler_count
     print(f"   -> Seeded/verified {recycler_count} authorized recyclers.")
 
+    # 2b. Seed the three multi-recycler demo accounts (REC-A / REC-B / REC-C)
+    from app.data_pipeline.multi_recycler_seed import seed_multi_recyclers
+
+    multi_count = await seed_multi_recyclers(db, commit=False)
+    await db.commit()
+    seeded_counts["multi_recyclers"] = multi_count
+    print(f"   -> Seeded/verified {multi_count} multi-recycler accounts (REC-A/B/C).")
+
     # 3. Seed 60 Days Price History across all 7 categories in all 6 districts
     print("3. Seeding 60-day Price History across Maharashtra districts...")
     price_count = 0
@@ -672,9 +680,7 @@ async def seed_demo_data(db: AsyncSession) -> dict[str, int]:
     await db.commit()
     seeded_counts["collector_transactions"] = tx_count
     seeded_counts["ledger_entries"] = ledger_count
-    print(
-        f"   -> Seeded {tx_count} transactions across 3 collectors ({ledger_count} ledger entries)."
-    )
+    print(f"   -> Seeded {tx_count} transactions across 3 collectors ({ledger_count} ledger entries).")
 
     # 5. Seed 3 Flagged Anomalous Transactions (Price Outlier, Weight Implausible, Rapid Burst)
     print("5. Seeding 3 Flagged Anomalous Transactions...")

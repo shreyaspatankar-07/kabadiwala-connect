@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, get_db, get_optional_current_user
+from app.core.errors import ForbiddenError
 from app.models.schema import User
 from app.schemas.lots import LotCreate, LotResponse, LotStatusUpdate
 from app.services.lots_service import LotsService
@@ -46,7 +47,16 @@ async def get_lot(
     db: Annotated[AsyncSession, Depends(get_db)],
     current_user: Annotated[User | None, Depends(get_optional_current_user)] = None,
 ):
-    return await LotsService.get_lot(lot_id, db)
+    lot = await LotsService.get_lot(lot_id, db)
+    if (
+        current_user
+        and current_user.role.value == "recycler"
+        and current_user.recycler_id
+        and lot.recycler_id
+        and lot.recycler_id != current_user.recycler_id
+    ):
+        raise ForbiddenError("You can only view lots assigned to your recycler ID.")
+    return lot
 
 
 @router.post(
@@ -77,4 +87,12 @@ async def update_lot_status(
     db: Annotated[AsyncSession, Depends(get_db)],
     current_user: Annotated[User | None, Depends(get_optional_current_user)] = None,
 ):
+    if current_user and current_user.role.value == "recycler" and current_user.recycler_id:
+        existing = await LotsService.get_lot(lot_id, db)
+        if existing.recycler_id and existing.recycler_id != current_user.recycler_id:
+            raise ForbiddenError("You can only update lots assigned to your recycler ID.")
+        if data.recycler_id and data.recycler_id != current_user.recycler_id:
+            raise ForbiddenError("You cannot reassign a lot to another recycler ID.")
+        if data.recycler_id is None and existing.recycler_id is None:
+            data = data.model_copy(update={"recycler_id": current_user.recycler_id})
     return await LotsService.update_lot_status(lot_id, data, db)

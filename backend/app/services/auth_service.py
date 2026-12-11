@@ -95,9 +95,7 @@ class AuthService:
         current_user.pin_hash = hashed
 
         if current_user.collector_id:
-            res = await db.execute(
-                select(Collector).where(Collector.collector_id == current_user.collector_id)
-            )
+            res = await db.execute(select(Collector).where(Collector.collector_id == current_user.collector_id))
             collector = res.scalar_one_or_none()
             if collector:
                 collector.pin_hash = hashed
@@ -134,6 +132,24 @@ class AuthService:
             "role": UserRole.RECYCLER,
             "name": "Maharashtra Eco-Recyclers",
             "recycler_id": "REC-SYNTH-001",
+        },
+        "recycler-a@kabadiwaconnect.xyz": {
+            "password": "recycler123",
+            "role": UserRole.RECYCLER,
+            "name": "Authorized Recycler A",
+            "recycler_id": "REC-A",
+        },
+        "recycler-b@kabadiwaconnect.xyz": {
+            "password": "recycler123",
+            "role": UserRole.RECYCLER,
+            "name": "Authorized Recycler B",
+            "recycler_id": "REC-B",
+        },
+        "recycler-c@kabadiwaconnect.xyz": {
+            "password": "recycler123",
+            "role": UserRole.RECYCLER,
+            "name": "Authorized Recycler C",
+            "recycler_id": "REC-C",
         },
         "admin@jnarddc.gov.in": {
             "password": "admin123",

@@ -70,6 +70,10 @@ export const translations = {
     pickupAvailable: "On-Site Scrap Pickup Available",
     pickupRadius: "Pickup Radius (km)",
     quickRateCard: "Live Category Buying Rates (₹/kg)",
+    // --- Formatted enum strings ---
+    matMotorsMagnets: "Motors & Magnets",
+    matLeadAcidSla: "Lead-Acid SLA",
+    matCopperInsulated: "Copper Insulated",
     anomaliesHeading: "E-Waste Transaction Anomaly & Fraud Queue",
     anomaliesSubtitle: "Isolation Forest & Domain Rules flagged lots requiring audit.",
     priceOverrideHeading: "Price Board Regional Rate Override",
@@ -191,6 +195,31 @@ export const translations = {
     btnUploadPdf: "Upload PDF",
     selectedCountSuffix: "Selected",
     saveRatesFailed: "Failed to persist one or more rates to the backend. Please verify your recycler login session.",
+    // --- Compliance & Audits + Handover Tabs + Fractions ---
+    navComplianceAudits: "Compliance & Audits",
+    tabDoubleConfirmed: "Double Confirmed",
+    tabPendingCollector: "Pending Collector Confirmation",
+    pendingCollectorBadge: "Pending Collector Confirmation",
+    noPendingCollectorTransactions: "No handovers are currently awaiting collector confirmation.",
+    recoveredFractionsHeading: "Recovered Metal & Residue Fractions (Step 3)",
+    copperKg: "Copper (kg)",
+    ironKg: "Iron (kg)",
+    aluminiumKg: "Aluminium (kg)",
+    preciousMetalsG: "Precious Metals (g)",
+    hazardousResidueKg: "Hazardous Residue (kg)",
+    saveRecoveredFractions: "Save Step 3 Fractions",
+    fractionsSavedMsg: "Recovered metal fractions saved for lot",
+    auditReadinessHeading: "EPR Compliance & Audit Readiness",
+    consentedCapacityLabel: "Annual Consented Capacity Utilization",
+    nextDeadlineLabel: "Next Statutory Deadline",
+    exportFormVBtn: "Export Form V Summary",
+    formVTitle: "1. Environmental Statement (Form V - Rule 14, EP Rules 1986)",
+    eprRecoveryTitle: "2. EPR & Material Recovery Audit (E-Waste Rules 2022 & Battery Rules 2022)",
+    hazardousTitle: "3. Hazardous Waste & Form 10 Manifest Audit",
+    pollutionTitle: "4. Air, Water & CTO Pollution Monitoring (Water Act 1974 / Air Act 1981)",
+    safetyFireTitle: "5. Safety, PPE & Fire Audit (Factories Act 1948 & State Fire Act)",
+    itadTitle: "6. ITAD Data Destruction Audit (DPDP Act 2023)",
+    downloadItadPdfBtn: "Download Certificate of Data Destruction (PDF)",
   },
   mr: {
     brandName: "कबाडीवाला कनेक्ट",
@@ -261,6 +290,10 @@ export const translations = {
     pickupAvailable: "गाडी पाठवून माल उचलण्याची सोय",
     pickupRadius: "उचल त्रिज्या (किलोमीटर)",
     quickRateCard: "साहित्य खरेदी दर (₹/किलो)",
+    // --- Formatted enum strings ---
+    matMotorsMagnets: "मोटर्स आणि मॅग्नेट्स",
+    matLeadAcidSla: "लीड-एसिड SLA",
+    matCopperInsulated: "कॉपर इन्सुलेटेड",
     anomaliesHeading: "संशयास्पद ई-कचरा व्यवहार तपासणी",
     anomaliesSubtitle: "अति-वजन किंवा संशयास्पद दर असणारे व्यवहार पडताळा.",
     priceOverrideHeading: "जिल्हा भाव नियंत्रण व बदल",
@@ -382,6 +415,31 @@ export const translations = {
     btnUploadPdf: "PDF अपलोड करा",
     selectedCountSuffix: "निवडले",
     saveRatesFailed: "काही दर जतन करता आले नाहीत. आपले रीसायकलर लॉगिन तपासा.",
+    // --- Compliance & Audits + Handover Tabs + Fractions ---
+    navComplianceAudits: "अनुपालन व ऑडिट",
+    tabDoubleConfirmed: "दुहेरी पुष्टी झालेले",
+    tabPendingCollector: "कबाडीवाला पुष्टी प्रलंबित",
+    pendingCollectorBadge: "कबाडीवाला पुष्टी प्रलंबित",
+    noPendingCollectorTransactions: "सध्या कोणतेही हस्तांतरण कबाडीवाल्याच्या पुष्टीसाठी प्रलंबित नाही.",
+    recoveredFractionsHeading: "पुनर्प्राप्त धातू व अवशेष प्रमाण (टप्पा ३)",
+    copperKg: "तांबे (kg)",
+    ironKg: "लोखंड (kg)",
+    aluminiumKg: "अॅल्युमिनियम (kg)",
+    preciousMetalsG: "मौल्यवान धातू (g)",
+    hazardousResidueKg: "धोकादायक अवशेष (kg)",
+    saveRecoveredFractions: "टप्पा ३ प्रमाण जतन करा",
+    fractionsSavedMsg: "लॉटसाठी पुनर्प्राप्त धातू प्रमाण जतन झाले:",
+    auditReadinessHeading: "ईपीआर अनुपालन आणि ऑडिट सज्जता",
+    consentedCapacityLabel: "वार्षिक मंजूर क्षमता वापर",
+    nextDeadlineLabel: "पुढील वैधानिक अंतिम मुदत",
+    exportFormVBtn: "फॉर्म V सारांश डाउनलोड करा",
+    formVTitle: "१. पर्यावरण विवरणपत्र (फॉर्म V - नियम १४, ईपी नियम १९८६)",
+    eprRecoveryTitle: "२. ईपीआर व साहित्य पुनर्प्राप्ती ऑडिट (ई-कचरा नियम २०२२)",
+    hazardousTitle: "३. धोकादायक कचरा व फॉर्म १० मॅनिफेस्ट ऑडिट",
+    pollutionTitle: "४. हवा, पाणी व सीटीओ प्रदूषण तपासणी (जल/वायू कायदा)",
+    safetyFireTitle: "५. सुरक्षा, पीपीई व अग्निसुरक्षा ऑडिट (कारखाने कायदा १९४८)",
+    itadTitle: "६. ITAD डेटा नाश ऑडिट (DPDP कायदा २०२३)",
+    downloadItadPdfBtn: "डेटा नाश प्रमाणपत्र (PDF) डाउनलोड करा",
   },
   hi: {
     brandName: "कबाड़ीवाला कनेक्ट",
@@ -452,6 +510,10 @@ export const translations = {
     pickupAvailable: "पिकअप वाहन सुविधा उपलब्ध",
     pickupRadius: "पिकअप दायरा (किमी)",
     quickRateCard: "लाइव खरीद दर (₹/किग्रा)",
+    // --- Formatted enum strings ---
+    matMotorsMagnets: "मोटर्स और मैग्नेट्स",
+    matLeadAcidSla: "लीड-एसिड SLA",
+    matCopperInsulated: "कॉपर इन्सुलेटेड",
     anomaliesHeading: "संदिग्ध ई-कचरा लेनदेन समीक्षा",
     anomaliesSubtitle: "असामान्य वजन या दर वाले लॉट्स की जांच करें।",
     priceOverrideHeading: "क्षेत्रीय भाव नियंत्रण",
@@ -573,5 +635,54 @@ export const translations = {
     btnUploadPdf: "PDF अपलोड करें",
     selectedCountSuffix: "चयनित",
     saveRatesFailed: "कुछ दरें सहेजी नहीं जा सकीं। कृपया अपना रीसायकलर लॉगिन जाँचें।",
+    // --- Compliance & Audits + Handover Tabs + Fractions ---
+    navComplianceAudits: "अनुपालन और ऑडिट",
+    tabDoubleConfirmed: "दोहरी पुष्टि वाले",
+    tabPendingCollector: "कबाड़ीवाला पुष्टि लंबित",
+    pendingCollectorBadge: "कबाड़ीवाला पुष्टि लंबित",
+    noPendingCollectorTransactions: "अभी कोई हस्तांतरण कबाड़ीवाले की पुष्टि के लिए लंबित नहीं है।",
+    recoveredFractionsHeading: "पुनर्प्राप्त धातु और अवशेष मात्रा (चरण 3)",
+    copperKg: "तांबा (kg)",
+    ironKg: "लोहा (kg)",
+    aluminiumKg: "एल्युमिनियम (kg)",
+    preciousMetalsG: "कीमती धातु (g)",
+    hazardousResidueKg: "खतरनाक अवशेष (kg)",
+    saveRecoveredFractions: "चरण 3 मात्रा सहेजें",
+    fractionsSavedMsg: "लॉट के लिए पुनर्प्राप्त धातु मात्रा सहेजी गई:",
+    auditReadinessHeading: "ईपीआर अनुपालन और ऑडिट तैयारी",
+    consentedCapacityLabel: "वार्षिक स्वीकृत क्षमता उपयोग",
+    nextDeadlineLabel: "अगली वैधानिक समय सीमा",
+    exportFormVBtn: "फ़ॉर्म V सारांश डाउनलोड करें",
+    formVTitle: "1. पर्यावरण विवरण (फ़ॉर्म V - नियम 14, EP नियम 1986)",
+    eprRecoveryTitle: "2. ईपीआर और सामग्री रिकवरी ऑडिट (ई-कचरा नियम 2022)",
+    hazardousTitle: "3. खतरनाक अपशिष्ट और फ़ॉर्म 10 मैनिफेस्ट ऑडिट",
+    pollutionTitle: "4. वायु, जल और CTO प्रदूषण निगरानी (जल/वायु अधिनियम)",
+    safetyFireTitle: "5. सुरक्षा, PPE और अग्नि ऑडिट (कारखाना अधिनियम 1948)",
+    itadTitle: "6. ITAD डेटा विनाश ऑडिट (DPDP अधिनियम 2023)",
+    downloadItadPdfBtn: "डेटा विनाश प्रमाणपत्र (PDF) डाउनलोड करें",
   },
 };
+
+const ENUM_DISPLAY_MAP: Record<string, string> = {
+  Motors_Magnets: "Motors & Magnets",
+  Lead_Acid_SLA: "Lead-Acid SLA",
+  Copper_Insulated: "Copper Insulated",
+  Mixed_Plastics: "Mixed Plastics",
+  cash_received: "Cash Received",
+  digital_paid: "Digital Paid",
+  handover_pending: "Handover Pending",
+  handed_over: "Handed Over",
+  certificate_issued: "Certificate Issued",
+};
+
+export function formatEnumLabel(raw: string | undefined | null, t?: Record<string, string>): string {
+  if (!raw) return "";
+  if (raw === "Motors_Magnets" && t?.matMotorsMagnets) return t.matMotorsMagnets;
+  if (raw === "Lead_Acid_SLA" && t?.matLeadAcidSla) return t.matLeadAcidSla;
+  if (raw === "Copper_Insulated" && t?.matCopperInsulated) return t.matCopperInsulated;
+  if (raw === "Mixed_Plastics" && t?.matMixedPlastics) return t.matMixedPlastics;
+  if (ENUM_DISPLAY_MAP[raw]) return ENUM_DISPLAY_MAP[raw];
+  return raw
+    .replace(/_/g, " ")
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+}

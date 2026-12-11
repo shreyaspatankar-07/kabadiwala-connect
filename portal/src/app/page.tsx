@@ -11,6 +11,7 @@ import { MatchedLotsInboxView } from "../components/views/MatchedLotsInboxView";
 import { HandoverConfirmationView } from "../components/views/HandoverConfirmationView";
 import { DownstreamTrackingView } from "../components/views/DownstreamTrackingView";
 import { RecyclerProfileView } from "../components/views/RecyclerProfileView";
+import { ComplianceAuditsView } from "../components/views/ComplianceAuditsView";
 import { AdminVerificationQueueView } from "../components/views/AdminVerificationQueueView";
 import { AdminExpiryAlertsView } from "../components/views/AdminExpiryAlertsView";
 import { AdminPriceBoardView } from "../components/views/AdminPriceBoardView";
@@ -530,6 +531,7 @@ export default function PortalPage() {
               {activeTab === "handover" && <HandoverConfirmationView />}
               {activeTab === "downstream" && <DownstreamTrackingView />}
               {activeTab === "profile" && <RecyclerProfileView />}
+              {activeTab === "audits" && <ComplianceAuditsView />}
               {activeTab === "verification" && <AdminVerificationQueueView />}
               {activeTab === "expiry" && <AdminExpiryAlertsView />}
               {activeTab === "price_board" && <AdminPriceBoardView />}

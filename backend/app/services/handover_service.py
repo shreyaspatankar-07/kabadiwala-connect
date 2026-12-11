@@ -106,9 +106,7 @@ class HandoverService:
         # 2. Generate unique 6-char ref number
         while True:
             ref_no = cls.generate_handover_ref_no()
-            existing = await db.execute(
-                select(Traceability).where(Traceability.handover_ref_no == ref_no)
-            )
+            existing = await db.execute(select(Traceability).where(Traceability.handover_ref_no == ref_no))
             if not existing.scalar_one_or_none():
                 break
 
@@ -130,9 +128,7 @@ class HandoverService:
         qr_payload_str = json.dumps(payload, separators=(",", ":"))
 
         # 4. Fetch previous traceability record hash for hash-chaining
-        last_rec_res = await db.execute(
-            select(Traceability).order_by(desc(Traceability.created_at)).limit(1)
-        )
+        last_rec_res = await db.execute(select(Traceability).order_by(desc(Traceability.created_at)).limit(1))
         last_rec = last_rec_res.scalar_one_or_none()
         prev_hash = last_rec.record_hash if last_rec else GENESIS_HASH
 
@@ -191,9 +187,7 @@ class HandoverService:
 
             sig = parsed_payload.get("signature")
             if not sig or not cls.verify_payload_signature(parsed_payload, sig):
-                raise BadRequestError(
-                    "Invalid or tampered QR HMAC signature.", code="TAMPERED_QR_SIGNATURE"
-                )
+                raise BadRequestError("Invalid or tampered QR HMAC signature.", code="TAMPERED_QR_SIGNATURE")
 
             payload_ref = parsed_payload.get("handover_ref_no")
             if target_ref_no and payload_ref != target_ref_no:
@@ -210,9 +204,7 @@ class HandoverService:
             )
 
         # 2. Look up Traceability record
-        trace_res = await db.execute(
-            select(Traceability).where(Traceability.handover_ref_no == target_ref_no)
-        )
+        trace_res = await db.execute(select(Traceability).where(Traceability.handover_ref_no == target_ref_no))
         traceability = trace_res.scalar_one_or_none()
         if not traceability:
             raise NotFoundError("Handover Record", target_ref_no)
@@ -225,17 +217,19 @@ class HandoverService:
             )
 
         # 4. Fetch associated Transaction
-        tx_res = await db.execute(
-            select(Transaction).where(Transaction.lot_id == traceability.lot_id)
-        )
+        tx_res = await db.execute(select(Transaction).where(Transaction.lot_id == traceability.lot_id))
         tx = tx_res.scalar_one_or_none()
         if not tx:
             raise NotFoundError("Transaction Lot", traceability.lot_id)
 
+        # Strict scoping: if recycler_id is provided, verify the lot belongs to this recycler
+        if recycler_id and tx.recycler_id != recycler_id:
+            from app.core.errors import ForbiddenError
+
+            raise ForbiddenError("You can only confirm handovers for lots assigned to your recycler ID.")
+
         if tx.transaction_status in (TransactionStatus.HANDED_OVER, TransactionStatus.CONFIRMED):
-            raise ConflictError(
-                "Transaction lot is already finalized.", code="TRANSACTION_ALREADY_FINALIZED"
-            )
+            raise ConflictError("Transaction lot is already finalized.", code="TRANSACTION_ALREADY_FINALIZED")
 
         # 5. Check weight tolerance (default 10%)
         orig_weight = float(traceability.weight_kg)
@@ -260,9 +254,9 @@ class HandoverService:
 
         now_utc = datetime.now(UTC)
         final_price = float(data.final_price)
-        effective_recycler = str(
-            recycler_id or data.recycler_id or tx.recycler_id or "REC-ANONYMOUS"
-        )
+        effective_recycler = str(recycler_id or data.recycler_id or tx.recycler_id or "")
+        if not effective_recycler:
+            raise ValidationError("recycler_id", "A recycler identity is required to confirm a handover.")
 
         # Update transaction details
         tx.final_price = final_price
@@ -273,9 +267,7 @@ class HandoverService:
         if not is_disputed:
             tx.payment_status = PaymentStatus.CASH_RECEIVED
             tx.transaction_status = TransactionStatus.HANDED_OVER
-        tx.handover_location = WKTElement(
-            f"POINT({traceability.gps_lng} {traceability.gps_lat})", srid=4326
-        )
+        tx.handover_location = WKTElement(f"POINT({traceability.gps_lng} {traceability.gps_lat})", srid=4326)
 
         # 6. Update Traceability record & compute hash-chain
         chain_input = (
@@ -320,6 +312,7 @@ class HandoverService:
         # 8. Real-Time Broadcast to Collector and Recyclers
         try:
             from app.api.v1.ws import manager
+
             await manager.broadcast_to_collector(
                 tx.collector_id,
                 {
@@ -352,7 +345,6 @@ class HandoverService:
         except Exception:  # noqa: BLE001
             pass
 
-
         return HandoverConfirmResponse(
             lot_id=tx.lot_id,
             handover_ref_no=target_ref_no,
@@ -372,26 +364,62 @@ class HandoverService:
         lot_id: str,
         status_str: str,
         db: AsyncSession,
+        recycler_id: str | None = None,
+        recovered_fractions: Any | None = None,
     ) -> DownstreamStatusResponse:
         """Updates EPR downstream processing status (received -> dismantled -> processed -> certificate_issued)."""
         trace_res = await db.execute(
-            select(Traceability)
-            .where(Traceability.lot_id == lot_id)
-            .order_by(desc(Traceability.created_at))
-            .limit(1)
+            select(Traceability).where(Traceability.lot_id == lot_id).order_by(desc(Traceability.created_at)).limit(1)
         )
         traceability = trace_res.scalar_one_or_none()
         if not traceability:
             raise NotFoundError("Traceability for Lot", lot_id)
 
+        # Strict scoping: if recycler_id is provided, verify the lot belongs to this recycler
+        from app.models.schema import Transaction
+        from app.core.errors import ForbiddenError
+        from app.models.system_config import SystemConfig
+
+        tx_res = await db.execute(select(Transaction).where(Transaction.lot_id == lot_id))
+        tx = tx_res.scalar_one_or_none()
+        if recycler_id and (not tx or tx.recycler_id != recycler_id):
+            raise ForbiddenError("You can only update downstream status for your own lots.")
+
         traceability.downstream_status = DownstreamStatus(status_str)
         now_utc = datetime.now(UTC)
+
+        saved_fractions = None
+        if recovered_fractions is not None:
+            fractions_dict = (
+                recovered_fractions.model_dump()
+                if hasattr(recovered_fractions, "model_dump")
+                else dict(recovered_fractions)
+            )
+            fractions_dict["recycler_id"] = tx.recycler_id if tx else recycler_id
+            fractions_dict["lot_id"] = lot_id
+            fractions_dict["updated_at"] = now_utc.isoformat()
+            cfg_key = f"recovered_fractions:{lot_id}"
+            cfg_res = await db.execute(select(SystemConfig).where(SystemConfig.key == cfg_key))
+            cfg = cfg_res.scalar_one_or_none()
+            if cfg:
+                cfg.value = fractions_dict
+            else:
+                db.add(
+                    SystemConfig(
+                        key=cfg_key,
+                        value=fractions_dict,
+                        description=f"Recovered metal fractions for lot {lot_id}",
+                    )
+                )
+            saved_fractions = recovered_fractions
+
         await db.commit()
 
         return DownstreamStatusResponse(
             lot_id=lot_id,
             downstream_status=status_str,
             updated_at=now_utc,
+            recovered_fractions=saved_fractions,
         )
 
     @classmethod
@@ -405,17 +433,14 @@ class HandoverService:
         # 1. Direct search by handover_ref_no (exact or clean)
         trace_res = await db.execute(
             select(Traceability).where(
-                (Traceability.handover_ref_no == handover_ref_no)
-                | (Traceability.handover_ref_no == clean_code)
+                (Traceability.handover_ref_no == handover_ref_no) | (Traceability.handover_ref_no == clean_code)
             )
         )
         traceability = trace_res.scalar_one_or_none()
 
         # 2. Match by exact lot_id or SyncQueue
         if not traceability:
-            trace_res = await db.execute(
-                select(Traceability).where(Traceability.lot_id == clean_code)
-            )
+            trace_res = await db.execute(select(Traceability).where(Traceability.lot_id == clean_code))
             traceability = trace_res.scalar_one_or_none()
 
         # 3. Check SyncQueue for synced handover operations matching clean_code
@@ -423,9 +448,7 @@ class HandoverService:
         matched_sq_payload: dict[str, Any] | None = None
         if not traceability:
             sync_res = await db.execute(
-                select(SyncQueue)
-                .where(SyncQueue.action == "record_handover")
-                .order_by(desc(SyncQueue.created_at))
+                select(SyncQueue).where(SyncQueue.action == "record_handover").order_by(desc(SyncQueue.created_at))
             )
             for sq in sync_res.scalars().all():
                 payload = sq.payload or {}
@@ -433,16 +456,12 @@ class HandoverService:
                     matched_sq_payload = payload
                     sq_lot_id = payload.get("lot_id")
                     if sq_lot_id:
-                        tx_match_res = await db.execute(
-                            select(Transaction).where(Transaction.lot_id == sq_lot_id)
-                        )
+                        tx_match_res = await db.execute(select(Transaction).where(Transaction.lot_id == sq_lot_id))
                         matched_tx = tx_match_res.scalar_one_or_none()
                     break
 
         if not traceability and matched_tx and matched_sq_payload is not None:
-            existing_trace_res = await db.execute(
-                select(Traceability).where(Traceability.lot_id == matched_tx.lot_id)
-            )
+            existing_trace_res = await db.execute(select(Traceability).where(Traceability.lot_id == matched_tx.lot_id))
             existing_trace = existing_trace_res.scalar_one_or_none()
 
             now_utc = datetime.now(UTC)
@@ -457,9 +476,7 @@ class HandoverService:
             if "signature" in matched_sq_payload:
                 qr_payload_str = json.dumps(matched_sq_payload, separators=(",", ":"))
             else:
-                collector_hash = hashlib.sha256(
-                    str(matched_tx.collector_id).encode("utf-8")
-                ).hexdigest()[:16]
+                collector_hash = hashlib.sha256(str(matched_tx.collector_id).encode("utf-8")).hexdigest()[:16]
                 payload = {
                     "lot_id": matched_tx.lot_id,
                     "handover_ref_no": clean_code,
@@ -478,14 +495,10 @@ class HandoverService:
                 existing_trace.qr_payload = qr_payload_str
                 traceability = existing_trace
             else:
-                last_rec_res = await db.execute(
-                    select(Traceability).order_by(desc(Traceability.created_at)).limit(1)
-                )
+                last_rec_res = await db.execute(select(Traceability).order_by(desc(Traceability.created_at)).limit(1))
                 last_rec = last_rec_res.scalar_one_or_none()
                 prev_hash = last_rec.record_hash if last_rec else GENESIS_HASH
-                initial_record_hash = hashlib.sha256(
-                    f"{qr_payload_str}:{prev_hash}".encode()
-                ).hexdigest()
+                initial_record_hash = hashlib.sha256(f"{qr_payload_str}:{prev_hash}".encode()).hexdigest()
 
                 traceability = Traceability(
                     lot_id=matched_tx.lot_id,
@@ -512,9 +525,7 @@ class HandoverService:
         if not traceability:
             raise NotFoundError("Handover Reference", clean_code)
 
-        tx_res = await db.execute(
-            select(Transaction).where(Transaction.lot_id == traceability.lot_id)
-        )
+        tx_res = await db.execute(select(Transaction).where(Transaction.lot_id == traceability.lot_id))
         tx = tx_res.scalar_one_or_none()
 
         # Check HMAC validity of stored QR payload
@@ -540,7 +551,9 @@ class HandoverService:
             category=tx.category if tx else "Unknown",
             collector_weight_kg=float(traceability.weight_kg),
             measured_weight_kg=float(tx.weight_kg) if tx else None,
-            final_price=float(tx.final_price) if tx and tx.final_price is not None else (float(tx.quoted_price) if tx and tx.quoted_price is not None else None),
+            final_price=float(tx.final_price)
+            if tx and tx.final_price is not None
+            else (float(tx.quoted_price) if tx and tx.quoted_price is not None else None),
             timestamp=traceability.timestamp,
             recycler_confirmed=traceability.recycler_confirmation,
             confirmed_at=traceability.confirmed_at,

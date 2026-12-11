@@ -10,12 +10,14 @@ import {
   HandoverLookupResult,
   mockHandoverRecords,
 } from "../../lib/api";
+import { formatEnumLabel } from "../../lib/i18n";
 import { useRealtimeSync } from "../../lib/useRealtimeSync";
 import { HandoverRecord } from "../../lib/types";
 import {
   QrCode,
   AlertTriangle,
   CheckCircle2,
+  Clock,
   Scale,
   IndianRupee,
   Receipt,
@@ -40,6 +42,7 @@ export function HandoverConfirmationView() {
   const [finalPrice, setFinalPrice] = useState("");
   const [paymentMethod, setPaymentMethod] = useState<"cash_received" | "digital_paid">("cash_received");
   const [records, setRecords] = useState<HandoverRecord[]>(mockHandoverRecords);
+  const [activeFilterTab, setActiveFilterTab] = useState<"double_confirmed" | "pending_collector">("double_confirmed");
   const [submittedRecord, setSubmittedRecord] = useState<HandoverRecord | null>(null);
   const [confirmSuccess, setConfirmSuccess] = useState<string | null>(null);
   const [confirmError, setConfirmError] = useState<string | null>(null);
@@ -131,7 +134,7 @@ export function HandoverConfirmationView() {
 
   const loadSettled = useCallback(async () => {
     try {
-      const liveSettled = await fetchSettledLotsApi();
+      const liveSettled = await fetchSettledLotsApi("all");
       if (liveSettled && liveSettled.length > 0) {
         setRecords(liveSettled);
       }
@@ -210,7 +213,7 @@ export function HandoverConfirmationView() {
     setSubmittedRecord(newRecord);
 
     try {
-      const refreshed = await fetchSettledLotsApi();
+      const refreshed = await fetchSettledLotsApi("all");
       if (refreshed && refreshed.length > 0) {
         setRecords(refreshed);
       }
@@ -231,10 +234,15 @@ export function HandoverConfirmationView() {
     setFinalPrice("");
   };
 
-  // Dedicated filter: ONLY records where BOTH collector and recycler have confirmed
+  // Dedicated filters: Double Confirmed vs Pending Collector Confirmation
   const settledPaidRecords = records.filter(
     (r) => (r.collectorConfirmed !== false) && (r.recyclerConfirmed !== false) && r.paymentStatus !== "disputed"
   );
+  const pendingCollectorRecords = records.filter(
+    (r) => (r.recyclerConfirmed !== false) && (r.collectorConfirmed === false) && r.paymentStatus !== "disputed"
+  );
+  const displayedRecords =
+    activeFilterTab === "double_confirmed" ? settledPaidRecords : pendingCollectorRecords;
 
   return (
     <div className="space-y-6">
@@ -588,14 +596,37 @@ export function HandoverConfirmationView() {
               </p>
             </div>
           </div>
-          <span className="text-xs bg-emerald-950 text-emerald-300 font-mono px-3 py-1.5 rounded-full border border-emerald-800 w-fit">
-            {settledPaidRecords.length} {t.doubleConfirmedCount}
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setActiveFilterTab("double_confirmed")}
+              className={`text-xs font-bold px-3 py-1.5 rounded-full border transition ${
+                activeFilterTab === "double_confirmed"
+                  ? "bg-emerald-950 text-emerald-300 border-emerald-700"
+                  : "bg-slate-800 text-slate-400 border-slate-700 hover:text-white"
+              }`}
+            >
+              {t.tabDoubleConfirmed} ({settledPaidRecords.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveFilterTab("pending_collector")}
+              className={`text-xs font-bold px-3 py-1.5 rounded-full border transition ${
+                activeFilterTab === "pending_collector"
+                  ? "bg-amber-950 text-amber-300 border-amber-700"
+                  : "bg-slate-800 text-slate-400 border-slate-700 hover:text-white"
+              }`}
+            >
+              {t.tabPendingCollector} ({pendingCollectorRecords.length})
+            </button>
+          </div>
         </div>
 
-        {settledPaidRecords.length === 0 ? (
+        {displayedRecords.length === 0 ? (
           <div className="text-center py-10 text-slate-500 text-sm">
-            {t.noSettledTransactions}
+            {activeFilterTab === "double_confirmed"
+              ? t.noSettledTransactions
+              : t.noPendingCollectorTransactions}
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -612,7 +643,7 @@ export function HandoverConfirmationView() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800 text-slate-300 font-medium">
-                {settledPaidRecords.map((r, i) => (
+                {displayedRecords.map((r, i) => (
                   <tr key={i} className="hover:bg-slate-800/50 transition">
                     <td className="py-3.5 px-4 font-mono font-bold text-emerald-400">
                       {r.handoverRefNo}
@@ -623,7 +654,7 @@ export function HandoverConfirmationView() {
                     </td>
                     <td className="py-3.5 px-4">
                       <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-200 border border-slate-700 font-semibold">
-                        {r.category}
+                        {formatEnumLabel(r.category, t as unknown as Record<string, string>)}
                       </span>
                     </td>
                     <td className="py-3.5 px-4 font-bold text-white">
@@ -633,10 +664,17 @@ export function HandoverConfirmationView() {
                       ₹{r.finalPrice.toLocaleString()}
                     </td>
                     <td className="py-3.5 px-4">
-                      <span className="inline-flex items-center space-x-1 px-2 py-1 rounded-full text-[10px] font-bold bg-emerald-950 text-emerald-300 border border-emerald-700">
-                        <CheckCircle2 className="w-3 h-3 text-emerald-400" />
-                        <span>{t.doubleConfirmedBadge}</span>
-                      </span>
+                      {activeFilterTab === "double_confirmed" ? (
+                        <span className="inline-flex items-center space-x-1 px-2 py-1 rounded-full text-[10px] font-bold bg-emerald-950 text-emerald-300 border border-emerald-700">
+                          <CheckCircle2 className="w-3 h-3 text-emerald-400" />
+                          <span>{t.doubleConfirmedBadge}</span>
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center space-x-1 px-2 py-1 rounded-full text-[10px] font-bold bg-amber-950 text-amber-300 border border-amber-700">
+                          <Clock className="w-3 h-3 text-amber-400" />
+                          <span>{t.pendingCollectorBadge}</span>
+                        </span>
+                      )}
                     </td>
                     <td className="py-3.5 px-4 text-slate-400 text-[11px]">
                       {new Date(r.confirmedAt).toLocaleString("en-IN", {

@@ -5,10 +5,13 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_db, require_role
+from app.api.deps import get_current_user, get_db, require_role
+from app.core.errors import ForbiddenError
+from app.models.schema import User
 from app.schemas.recyclers import (
     RecyclerCreate,
     RecyclerNearbyResponse,
+    RecyclerRateCardResponse,
     RecyclerResponse,
     RecyclerUpdate,
 )
@@ -45,6 +48,57 @@ async def list_recyclers(
     return await RecyclersService.list_recyclers(db, status=status, category=category)
 
 
+@router.get(
+    "/me/rate-card",
+    response_model=RecyclerRateCardResponse,
+    dependencies=[Depends(require_role(["recycler", "admin"]))],
+    summary="Get the authenticated recycler's live rate card",
+)
+async def get_my_rate_card(
+    db: Annotated[AsyncSession, Depends(get_db)],
+    current_user: Annotated[User, Depends(get_current_user)],
+):
+    if not current_user.recycler_id:
+        raise ForbiddenError("Account is not linked to a recycler facility.")
+    r = await RecyclersService.get_recycler(current_user.recycler_id, db)
+    return RecyclerRateCardResponse(
+        recycler_id=r.id,
+        recycler_name=r.name,
+        authorization_number=r.authorization_number,
+        authorization_valid_till=r.authorization_valid_till,
+        materials_accepted=r.materials_accepted,
+        service_area=r.service_area,
+        offered_rates={k: float(v) for k, v in (r.offered_rates or {}).items()},
+        updated_at=r.updated_at,
+    )
+
+
+@router.get(
+    "/{recycler_id}/rate-card",
+    response_model=RecyclerRateCardResponse,
+    dependencies=[Depends(require_role(["recycler", "admin"]))],
+    summary="Get a recycler's live rate card (strictly scoped for recycler role)",
+)
+async def get_recycler_rate_card(
+    recycler_id: str,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    current_user: Annotated[User, Depends(get_current_user)],
+):
+    if current_user.role.value == "recycler" and current_user.recycler_id != recycler_id:
+        raise ForbiddenError("You can only view your own recycler rate card.")
+    r = await RecyclersService.get_recycler(recycler_id, db)
+    return RecyclerRateCardResponse(
+        recycler_id=r.id,
+        recycler_name=r.name,
+        authorization_number=r.authorization_number,
+        authorization_valid_till=r.authorization_valid_till,
+        materials_accepted=r.materials_accepted,
+        service_area=r.service_area,
+        offered_rates={k: float(v) for k, v in (r.offered_rates or {}).items()},
+        updated_at=r.updated_at,
+    )
+
+
 @router.get("/{recycler_id}", response_model=RecyclerResponse, summary="Get recycler by ID")
 async def get_recycler(
     recycler_id: str,
@@ -77,7 +131,10 @@ async def update_recycler(
     recycler_id: str,
     data: RecyclerUpdate,
     db: Annotated[AsyncSession, Depends(get_db)],
+    current_user: Annotated[User, Depends(get_current_user)],
 ):
+    if current_user.role.value == "recycler" and current_user.recycler_id != recycler_id:
+        raise ForbiddenError("You can only update your own recycler profile.")
     return await RecyclersService.update_recycler(recycler_id, data, db)
 
 

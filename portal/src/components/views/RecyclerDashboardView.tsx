@@ -2,18 +2,46 @@
 
 import React, { useState, useEffect, useCallback } from "react";
 import { useLanguage } from "../../context/LanguageContext";
-import { mockDashboardMetrics, mockRecyclerProfile, fetchPriceBoardApi } from "../../lib/api";
+import { useAuth } from "../../context/AuthContext";
+import {
+  mockDashboardMetrics,
+  mockRecyclerProfile,
+  fetchPriceBoardApi,
+  fetchRecyclerRateCardApi,
+  fetchSettledLotsApi,
+} from "../../lib/api";
+import { formatEnumLabel } from "../../lib/i18n";
 import { useRealtimeSync } from "../../lib/useRealtimeSync";
 import { PriceBoardItem } from "../../lib/types";
 import { Weight, IndianRupee, Clock, ArrowUpRight, CheckCircle2, TrendingUp } from "lucide-react";
 
 export function RecyclerDashboardView() {
   const { t } = useLanguage();
+  const { user } = useAuth();
   const metrics = mockDashboardMetrics;
   const [liveRates, setLiveRates] = useState<PriceBoardItem[]>([]);
+  const [rateCardMeta, setRateCardMeta] = useState<{
+    recyclerName: string;
+    authorizationNumber: string;
+    authorizationValidTill: string;
+    offeredRates: Record<string, number>;
+  } | null>(null);
+  const [pendingPaymentsCount, setPendingPaymentsCount] = useState<number>(
+    metrics.pendingPaymentsCount
+  );
 
   const loadLiveRates = useCallback(async () => {
     try {
+      const card = await fetchRecyclerRateCardApi(user?.recyclerId);
+      if (card) {
+        setRateCardMeta({
+          recyclerName: card.recycler_name,
+          authorizationNumber: card.authorization_number,
+          authorizationValidTill: card.authorization_valid_till,
+          offeredRates: card.offered_rates || {},
+        });
+        return;
+      }
       const board = await fetchPriceBoardApi("Mumbai");
       if (board && board.length > 0) {
         setLiveRates(board);
@@ -21,18 +49,44 @@ export function RecyclerDashboardView() {
     } catch (err) {
       console.warn("RecyclerDashboardView failed to fetch live rates:", err);
     }
+  }, [user?.recyclerId]);
+
+  const loadPendingCount = useCallback(async () => {
+    try {
+      const allLots = await fetchSettledLotsApi("all");
+      const pending = allLots.filter(
+        (r) =>
+          r.recyclerConfirmed !== false &&
+          r.collectorConfirmed === false &&
+          r.paymentStatus !== "disputed"
+      );
+      setPendingPaymentsCount(pending.length);
+    } catch {}
   }, []);
 
   useEffect(() => {
     loadLiveRates();
-  }, [loadLiveRates]);
+    loadPendingCount();
+  }, [loadLiveRates, loadPendingCount]);
 
   useRealtimeSync({
-    tables: ["prices"],
+    tables: ["prices", "transactions"],
     onPricesChange: () => {
       loadLiveRates();
     },
+    onTransactionsChange: () => {
+      loadPendingCount();
+    },
   });
+
+  const displayAuthNumber =
+    rateCardMeta?.authorizationNumber ||
+    user?.authorizationNumber ||
+    mockRecyclerProfile.authorizationNumber;
+  const displayValidTill =
+    rateCardMeta?.authorizationValidTill || mockRecyclerProfile.authorizationValidTill;
+  const displayName =
+    rateCardMeta?.recyclerName || user?.name || mockRecyclerProfile.name;
 
   return (
     <div className="space-y-6">
@@ -42,14 +96,14 @@ export function RecyclerDashboardView() {
           <div>
             <div className="flex items-center space-x-2">
               <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
-                {mockRecyclerProfile.authorizationNumber}
+                {displayAuthNumber}
               </span>
               <span className="text-xs text-slate-400">
-                {t.validTill} {mockRecyclerProfile.authorizationValidTill}
+                {t.validTill} {displayValidTill}
               </span>
             </div>
             <h1 className="text-2xl font-black mt-1 text-white">
-              {mockRecyclerProfile.name}
+              {displayName}
             </h1>
             <p className="text-xs text-emerald-300/80 mt-1">
               {t.recyclerAuthTagline}
@@ -122,7 +176,7 @@ export function RecyclerDashboardView() {
           </div>
           <div className="mt-4">
             <h3 className="text-3xl font-black text-amber-400">
-              {metrics.pendingPaymentsCount}{" "}
+              {pendingPaymentsCount}{" "}
               <span className="text-sm font-semibold text-slate-400">{t.unitLots}</span>
             </h3>
             <p className="text-xs text-amber-400/80 mt-1">
@@ -170,7 +224,7 @@ export function RecyclerDashboardView() {
               return (
                 <div key={cat} className="space-y-1">
                   <div className="flex justify-between text-xs font-bold text-slate-300">
-                    <span>{cat}</span>
+                    <span>{formatEnumLabel(cat, t as unknown as Record<string, string>)}</span>
                     <span className="text-white">{vol.toLocaleString()} kg</span>
                   </div>
                   <div className="w-full bg-slate-800 rounded-full h-2.5 overflow-hidden">
@@ -192,7 +246,12 @@ export function RecyclerDashboardView() {
             <span className="text-xs text-emerald-400">{t.liveSyncedRateCard}</span>
           </h3>
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-            {(liveRates.length > 0
+            {(rateCardMeta && Object.keys(rateCardMeta.offeredRates).length > 0
+              ? Object.entries(rateCardMeta.offeredRates).map(([cat, rate]) => ({
+                  cat,
+                  rate,
+                }))
+              : liveRates.length > 0
               ? liveRates.map((item) => ({
                   cat: item.category,
                   rate: item.recyclerOfferedPrice || item.buyingPrice,
@@ -206,7 +265,9 @@ export function RecyclerDashboardView() {
                 key={cat}
                 className="bg-slate-800/80 border border-slate-700/80 rounded-xl p-3 text-center"
               >
-                <p className="text-[11px] font-bold text-slate-400 truncate">{cat}</p>
+                <p className="text-[11px] font-bold text-slate-400 truncate">
+                  {formatEnumLabel(cat, t as unknown as Record<string, string>)}
+                </p>
                 <p className="text-lg font-black text-emerald-400 mt-1">₹{rate}</p>
                 <p className="text-[10px] text-slate-500">{t.unitPerKg}</p>
               </div>

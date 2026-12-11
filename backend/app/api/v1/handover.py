@@ -58,10 +58,19 @@ async def confirm_handover(
 
     Enforces weight mismatch tolerance (10%) and appends to the immutable hash chain.
     """
+    # Strict scoping: recycler can only confirm handovers for their own recycler ID
+    if current_user.role.value == "recycler":
+        if not current_user.recycler_id:
+            from app.core.errors import ForbiddenError
+
+            raise ForbiddenError("Recycler account is missing an assigned recycler_id.")
+        effective_recycler_id = current_user.recycler_id
+    else:
+        effective_recycler_id = current_user.recycler_id or data.recycler_id
     return await HandoverService.confirm_handover(
         data=data,
         db=db,
-        recycler_id=current_user.recycler_id or data.recycler_id,
+        recycler_id=effective_recycler_id,
     )
 
 
@@ -75,10 +84,25 @@ async def update_downstream_status(
     lot_id: str,
     data: DownstreamStatusUpdate,
     db: Annotated[AsyncSession, Depends(get_db)],
+    current_user: Annotated[User, Depends(get_current_user)],
 ):
     """Updates downstream lifecycle progress (received -> dismantled -> processed -> certificate_issued)."""
+    # Strict scoping: recycler can only update their own lots
+    if current_user.recycler_id and current_user.role.value == "recycler":
+        # Verify the lot belongs to this recycler
+        from app.models.schema import Transaction
+        from sqlalchemy import select
+
+        tx_res = await db.execute(select(Transaction).where(Transaction.lot_id == lot_id))
+        tx = tx_res.scalar_one_or_none()
+        if not tx or tx.recycler_id != current_user.recycler_id:
+            from app.core.errors import ForbiddenError
+
+            raise ForbiddenError("You can only update downstream status for your own lots.")
     return await HandoverService.update_downstream_status(
         lot_id=lot_id,
         status_str=data.status,
         db=db,
+        recycler_id=current_user.recycler_id if current_user.role.value == "recycler" else None,
+        recovered_fractions=data.recovered_fractions,
     )

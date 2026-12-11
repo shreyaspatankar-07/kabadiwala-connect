@@ -1,0 +1,192 @@
+"""Tests for strict recycler_id scoping, rate-card endpoints, recovered fractions, and compliance."""
+
+from datetime import UTC, date, datetime
+
+import pytest
+from geoalchemy2.elements import WKTElement
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.deps import get_db
+from app.core.security import create_access_token
+from app.main import app
+from app.models.schema import (
+    AuthorizationBody,
+    AuthorizationStatus,
+    Collector,
+    DownstreamStatus,
+    PreferredLanguage,
+    Recycler,
+    Traceability,
+    Transaction,
+    TransactionStatus,
+    User,
+    UserRole,
+)
+
+
+@pytest.mark.asyncio
+async def test_recycler_scoping_lots_rate_card_and_compliance(db_session: AsyncSession):
+    # Seed collectors, recyclers REC-A and REC-B, users, and a lot assigned to REC-B
+    db_session.add(
+        Collector(
+            collector_id="KC-C-TEST1",
+            phone="+919999900001",
+            preferred_language=PreferredLanguage.MR,
+            operating_area="Mumbai Suburban",
+        )
+    )
+    db_session.add_all(
+        [
+            Recycler(
+                id="REC-A",
+                name="Recycler A",
+                facility_location=WKTElement("POINT(72.87 19.07)", srid=4326),
+                materials_accepted=["PCB", "Cables"],
+                authorization_number="MPCB/REC-A",
+                authorization_body=AuthorizationBody.SPCB,
+                authorization_status=AuthorizationStatus.VERIFIED,
+                authorization_valid_till=date(2027, 12, 31),
+                phone="+919820011111",
+                offered_rates={"PCB": 430.0, "Cables": 690.0},
+                service_area={"districts": ["Mumbai"]},
+            ),
+            Recycler(
+                id="REC-B",
+                name="Recycler B",
+                facility_location=WKTElement("POINT(73.85 18.52)", srid=4326),
+                materials_accepted=["Batteries"],
+                authorization_number="MPCB/REC-B",
+                authorization_body=AuthorizationBody.SPCB,
+                authorization_status=AuthorizationStatus.VERIFIED,
+                authorization_valid_till=date(2027, 12, 31),
+                phone="+919820022222",
+                offered_rates={"Batteries": 145.0},
+                service_area={"districts": ["Pune"]},
+            ),
+        ]
+    )
+    user_a = User(
+        email="rec-a@test.in",
+        role=UserRole.RECYCLER,
+        recycler_id="REC-A",
+        hashed_password="x",
+        is_active=True,
+    )
+    user_b = User(
+        email="rec-b@test.in",
+        role=UserRole.RECYCLER,
+        recycler_id="REC-B",
+        hashed_password="x",
+        is_active=True,
+    )
+    db_session.add_all([user_a, user_b])
+    await db_session.flush()
+    db_session.add(
+        Transaction(
+            lot_id="KC-MH-2609-RECB1",
+            collector_id="KC-C-TEST1",
+            recycler_id="REC-B",
+            category="Batteries",
+            weight_kg=20.0,
+            quoted_price=2900.0,
+            final_price=2900.0,
+            collection_location=WKTElement("POINT(73.85 18.52)", srid=4326),
+            transaction_status=TransactionStatus.HANDED_OVER,
+            collector_confirmed=True,
+            recycler_confirmed=True,
+        )
+    )
+    db_session.add(
+        Traceability(
+            lot_id="KC-MH-2609-RECB1",
+            photo_hashes=["abc123"],
+            weight_kg=20.0,
+            timestamp=datetime.now(UTC),
+            gps_lat=18.52,
+            gps_lng=73.85,
+            location=WKTElement("POINT(73.85 18.52)", srid=4326),
+            handover_ref_no="H6-RECB",
+            qr_payload="{}",
+            recycler_confirmation=True,
+            downstream_status=DownstreamStatus.RECEIVED,
+            record_hash="0" * 64,
+            prev_hash="0" * 64,
+        )
+    )
+    await db_session.commit()
+
+    async def override_db():
+        yield db_session
+
+    app.dependency_overrides[get_db] = override_db
+    token_a = create_access_token(subject=str(user_a.id), role="recycler", extra_claims={"recycler_id": "REC-A"})
+    token_b = create_access_token(subject=str(user_b.id), role="recycler", extra_claims={"recycler_id": "REC-B"})
+
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            # 1. REC-A cannot read REC-B's lot, rate-card, or compliance
+            r1 = await client.get(
+                "/api/v1/lots/KC-MH-2609-RECB1",
+                headers={"Authorization": f"Bearer {token_a}"},
+            )
+            assert r1.status_code == 403
+
+            r2 = await client.get(
+                "/api/v1/recyclers/REC-B/rate-card",
+                headers={"Authorization": f"Bearer {token_a}"},
+            )
+            assert r2.status_code == 403
+
+            r3 = await client.get(
+                "/api/v1/compliance/REC-B",
+                headers={"Authorization": f"Bearer {token_a}"},
+            )
+            assert r3.status_code == 403
+
+            # 2. REC-A can read its own live rate card
+            r_me = await client.get(
+                "/api/v1/recyclers/me/rate-card",
+                headers={"Authorization": f"Bearer {token_a}"},
+            )
+            assert r_me.status_code == 200
+            assert r_me.json()["recycler_id"] == "REC-A"
+            assert r_me.json()["offered_rates"]["PCB"] == 430.0
+
+            # 3. REC-B can update downstream Step 3 with recovered fractions
+            r_down = await client.post(
+                "/api/v1/handover/KC-MH-2609-RECB1/downstream",
+                headers={"Authorization": f"Bearer {token_b}"},
+                json={
+                    "status": "processed",
+                    "recovered_fractions": {
+                        "copper_kg": 2.5,
+                        "iron_kg": 4.0,
+                        "aluminium_kg": 1.2,
+                        "precious_metals_g": 3.5,
+                        "hazardous_residue_kg": 5.0,
+                    },
+                },
+            )
+            assert r_down.status_code == 200
+            assert r_down.json()["recovered_fractions"]["copper_kg"] == 2.5
+
+            # 4. REC-B compliance aggregates intake & recovered fractions and saves updates
+            r_comp = await client.get(
+                "/api/v1/compliance/REC-B",
+                headers={"Authorization": f"Bearer {token_b}"},
+            )
+            assert r_comp.status_code == 200
+            comp_data = r_comp.json()
+            assert comp_data["verified_intake_kg"] == 20.0
+            assert comp_data["recovered_totals"]["copper_kg"] == 2.5
+
+            r_put = await client.put(
+                "/api/v1/compliance/REC-B",
+                headers={"Authorization": f"Bearer {token_b}"},
+                json={"form_v": {"financial_year": "2025-26", "due_date": "2026-09-30", "submitted": True}},
+            )
+            assert r_put.status_code == 200
+            assert r_put.json()["form_v"]["submitted"] is True
+    finally:
+        app.dependency_overrides.clear()

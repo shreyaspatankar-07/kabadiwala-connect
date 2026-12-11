@@ -7,8 +7,10 @@ import {
   mockRecyclerProfile,
   overridePriceApi,
   fetchPriceBoardApi,
+  fetchRecyclerRateCardApi,
   updateRecyclerApi,
 } from "../../lib/api";
+import { formatEnumLabel } from "../../lib/i18n";
 import { useRealtimeSync } from "../../lib/useRealtimeSync";
 import { EwasteCategory, RecyclerProfile } from "../../lib/types";
 import {
@@ -58,6 +60,29 @@ export function RecyclerProfileView() {
 
   const loadLiveRates = useCallback(async () => {
     try {
+      const card = await fetchRecyclerRateCardApi(user?.recyclerId);
+      if (card) {
+        setProfile((prev) => ({
+          ...prev,
+          id: card.recycler_id,
+          name: card.recycler_name || prev.name,
+          authorizationNumber: card.authorization_number || prev.authorizationNumber,
+          authorizationValidTill: card.authorization_valid_till || prev.authorizationValidTill,
+          materialsAccepted:
+            card.materials_accepted && card.materials_accepted.length > 0
+              ? (card.materials_accepted as EwasteCategory[])
+              : prev.materialsAccepted,
+          serviceAreaDistricts:
+            card.service_area?.districts && card.service_area.districts.length > 0
+              ? card.service_area.districts
+              : prev.serviceAreaDistricts,
+          offeredRates: {
+            ...prev.offeredRates,
+            ...card.offered_rates,
+          },
+        }));
+        return;
+      }
       const board = await fetchPriceBoardApi(primaryDistrict);
       if (board && board.length > 0) {
         setProfile((prev) => {
@@ -74,7 +99,7 @@ export function RecyclerProfileView() {
     } catch (err) {
       console.warn("Failed to load live recycler rates:", err);
     }
-  }, [primaryDistrict]);
+  }, [primaryDistrict, user?.recyclerId]);
 
   useEffect(() => {
     loadLiveRates();
@@ -127,7 +152,12 @@ export function RecyclerProfileView() {
     setSaveSuccess(false);
 
     const activeDistrict = profile.serviceAreaDistricts[0] || "Mumbai";
-    const recyclerId = user?.recyclerId || profile.id || "REC-ECO-01";
+    const recyclerId = user?.recyclerId || profile.id;
+    if (!recyclerId) {
+      setIsSaving(false);
+      setSaveError(t.saveRatesFailed);
+      return;
+    }
     const syncPromises = Object.entries(profile.offeredRates).map(([category, rate]) => {
       if (rate > 0) {
         return overridePriceApi({
@@ -293,7 +323,7 @@ export function RecyclerProfileView() {
                 >
                   {isSelected && <CheckCircle2 className="w-3.5 h-3.5" />}
                 </div>
-                <span>{cat}</span>
+                <span>{formatEnumLabel(cat, t as unknown as Record<string, string>)}</span>
               </button>
             );
           })}
@@ -376,7 +406,7 @@ export function RecyclerProfileView() {
           {ALL_CATEGORIES.map((cat) => (
             <div key={cat} className="bg-slate-800/80 rounded-xl p-3 border border-slate-700/80 space-y-1">
               <label className="text-[11px] font-bold text-slate-400 block truncate">
-                {cat}
+                {formatEnumLabel(cat, t as unknown as Record<string, string>)}
               </label>
               <div className="relative">
                 <span className="text-slate-500 text-xs absolute left-2.5 top-2 font-bold">₹</span>

@@ -43,6 +43,9 @@ class PermissionDeniedError(AppError):
         )
 
 
+ForbiddenError = PermissionDeniedError
+
+
 class NotFoundError(AppError):
     def __init__(self, resource: str, resource_id: Any):
         super().__init__(

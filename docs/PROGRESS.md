@@ -4,6 +4,30 @@ Living record of project deliverables, milestones completed, and pending roadmap
 
 ---
 
+## Current Status: Phase 4 — Recycler Scoping, Live Rate Sync, Downstream Fractions & Compliance Audits (Completed)
+
+### Completed Items
+- [x] **Render URL & Multi-Recycler Startup Seeding**:
+  - Verified live Render API URL (`https://kabadiwala-backend-j5br.onrender.com/api/v1`) in [app_config.dart](file:///c:/dev/kabadiwala-connect/mobile/lib/core/config/app_config.dart), production CORS origins in [main.py](file:///c:/dev/kabadiwala-connect/backend/app/main.py), and idempotent startup seeding of `REC-A`, `REC-B`, `REC-C` via [multi_recycler_seed.py](file:///c:/dev/kabadiwala-connect/backend/app/data_pipeline/multi_recycler_seed.py).
+- [x] **Strict `recycler_id` Scoping & Backend Endpoints**:
+  - Enforced `recycler_id == current_user.recycler_id` (`403 Forbidden`) across [lots.py](file:///c:/dev/kabadiwala-connect/backend/app/api/v1/lots.py), [handover.py](file:///c:/dev/kabadiwala-connect/backend/app/api/v1/handover.py), [recyclers.py](file:///c:/dev/kabadiwala-connect/backend/app/api/v1/recyclers.py), and [compliance.py](file:///c:/dev/kabadiwala-connect/backend/app/api/v1/compliance.py) (with `ForbiddenError` alias in [errors.py](file:///c:/dev/kabadiwala-connect/backend/app/core/errors.py)).
+  - Added `GET /api/v1/recyclers/me/rate-card` & `GET /api/v1/recyclers/{recycler_id}/rate-card` ([recyclers.py](file:///c:/dev/kabadiwala-connect/backend/app/api/v1/recyclers.py), [recyclers.py](file:///c:/dev/kabadiwala-connect/backend/app/schemas/recyclers.py)).
+  - Added Step 3 recovered metal fractions persistence (`copper_kg`, `iron_kg`, `aluminium_kg`, `precious_metals_g`, `hazardous_residue_kg`) in [handover.py](file:///c:/dev/kabadiwala-connect/backend/app/schemas/handover.py) and [handover_service.py](file:///c:/dev/kabadiwala-connect/backend/app/services/handover_service.py).
+  - Added `/api/v1/compliance/{recycler_id}` (`GET`/`PUT`) and `/api/v1/compliance/{recycler_id}/downstream-fractions` (`GET`) in [compliance.py](file:///c:/dev/kabadiwala-connect/backend/app/api/v1/compliance.py) and registered in [router.py](file:///c:/dev/kabadiwala-connect/backend/app/api/v1/router.py).
+- [x] **Recycler Portal Sync, Formatting, Handover Tabs & Step 3 Fractions**:
+  - Added `handleAuthStatus` (401 redirect to `/`), `fetchRecyclerRateCardApi`, `updateDownstreamStatusApi`, `fetchDownstreamFractionsApi`, and compliance API helpers in [api.ts](file:///c:/dev/kabadiwala-connect/portal/src/lib/api.ts), and `formatEnumLabel` + EN/MR/HI strings in [i18n.ts](file:///c:/dev/kabadiwala-connect/portal/src/lib/i18n.ts).
+  - Synced [RecyclerDashboardView.tsx](file:///c:/dev/kabadiwala-connect/portal/src/components/views/RecyclerDashboardView.tsx) and [RecyclerProfileView.tsx](file:///c:/dev/kabadiwala-connect/portal/src/components/views/RecyclerProfileView.tsx) via `fetchRecyclerRateCardApi` and matched pending payment count with [HandoverConfirmationView.tsx](file:///c:/dev/kabadiwala-connect/portal/src/components/views/HandoverConfirmationView.tsx).
+  - Added `Double Confirmed` vs `Pending Collector Confirmation` tabs in [HandoverConfirmationView.tsx](file:///c:/dev/kabadiwala-connect/portal/src/components/views/HandoverConfirmationView.tsx).
+  - Added Step 3 inline recovered metal fraction inputs and persistence in [DownstreamTrackingView.tsx](file:///c:/dev/kabadiwala-connect/portal/src/components/views/DownstreamTrackingView.tsx).
+- [x] **Compliance & Audits Module (6th Sidebar Item + `/recycler/audits`)**:
+  - Added `Compliance & Audits` (`audits`) in [Sidebar.tsx](file:///c:/dev/kabadiwala-connect/portal/src/components/Sidebar.tsx), [page.tsx](file:///c:/dev/kabadiwala-connect/portal/src/app/page.tsx), and [page.tsx](file:///c:/dev/kabadiwala-connect/portal/src/app/recycler/audits/page.tsx) rendering [ComplianceAuditsView.tsx](file:///c:/dev/kabadiwala-connect/portal/src/components/views/ComplianceAuditsView.tsx) with Audit Readiness header and all 6 statutory cards (Form V + export, EPR Recovery + electricity ratio, Form 10 manifests, CTO/NABL lab uploads, Safety/PPE/Fire NOC checklist, ITAD drive serial logger + printable PDF Certificate of Data Destruction).
+- [x] **Verification**:
+  - Backend `pytest tests/ -q`: **97 passed in 11.15s** (including [test_recycler_scoping_and_compliance.py](file:///c:/dev/kabadiwala-connect/backend/tests/test_recycler_scoping_and_compliance.py)).
+  - Portal `npx tsc --noEmit` & `npm run build`: **0 errors** (including `/recycler/audits`).
+  - Mobile `flutter test --no-pub test/phase3_fixes_test.dart test/price_board_test.dart test/bottom_navigation_shell_test.dart`: **16 passed** (`All tests passed!`).
+
+---
+
 ## Current Status: Phase 3 — Flutter Mobile Realtime Sync & Bug Fixes (Completed)
 
 ### Completed Items
