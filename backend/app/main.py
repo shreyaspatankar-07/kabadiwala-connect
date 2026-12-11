@@ -282,6 +282,7 @@ app.add_middleware(StructuredLoggingMiddleware)
 # CORS configuration:
 # - Vercel portal (any .vercel.app subdomain via regex)
 # - Render backend self-requests
+# - Custom domain frontend (kabadiwalaconnect.xyz, apex + www)
 # - Local dev (localhost variants)
 # - Flutter mobile app: Android/iOS clients send no Origin header at all;
 #   FastAPI's CORSMiddleware only blocks preflight OPTIONS (which Flutter
@@ -293,11 +294,11 @@ cors_origins = [
     "http://localhost:3001",
     "http://127.0.0.1:3001",
     "https://kabadiwala-backend.onrender.com",
+    "https://kabadiwalaconnect.xyz",
+    "https://www.kabadiwalaconnect.xyz",
 ]
 if os.getenv("ADDITIONAL_CORS_ORIGINS"):
-    cors_origins.extend(
-        [o.strip() for o in os.getenv("ADDITIONAL_CORS_ORIGINS", "").split(",") if o.strip()]
-    )
+    cors_origins.extend([o.strip() for o in os.getenv("ADDITIONAL_CORS_ORIGINS", "").split(",") if o.strip()])
 
 app.add_middleware(
     CORSMiddleware,
