@@ -21,90 +21,88 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
-    # 1. Create pickupstatus enum
-    pickup_status_enum = postgresql.ENUM(
-        "CREATED",
-        "DISPATCHED",
-        "ACCEPTED",
-        "ARRIVED",
-        "COMPLETED",
-        "CANCELLED",
-        name="pickupstatus",
-        create_type=False,
-    )
     bind = op.get_bind()
-    if bind.dialect.name == "postgresql":
-        pickup_status_enum.create(bind, checkfirst=True)
+    inspector = sa.inspect(bind)
 
-    # 2. Create pickup_requests table
-    op.create_table(
-        "pickup_requests",
-        sa.Column("id", sa.UUID(), nullable=False),
-        sa.Column("public_code", sa.String(length=32), nullable=False),
-        sa.Column("citizen_phone", sa.String(length=32), nullable=False),
-        sa.Column(
-            "location",
-            geoalchemy2.types.Geometry(
-                geometry_type="POINT", srid=4326, from_text="ST_GeomFromEWKT", name="geometry"
-            ),
-            nullable=False,
-        ),
-        sa.Column("address_text", sa.Text(), nullable=True),
-        sa.Column("photo_urls", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
-        sa.Column("categories", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
-        sa.Column(
-            "status",
-            sa.Enum(
-                "CREATED",
-                "DISPATCHED",
-                "ACCEPTED",
-                "ARRIVED",
-                "COMPLETED",
-                "CANCELLED",
-                name="pickupstatus",
-            ),
-            nullable=False,
-            server_default="CREATED",
-        ),
-        sa.Column("assigned_collector_id", sa.UUID(), nullable=True),
-        sa.Column(
-            "created_at",
-            sa.DateTime(timezone=True),
-            server_default=sa.text("now()"),
-            nullable=False,
-        ),
-        sa.Column(
-            "updated_at",
-            sa.DateTime(timezone=True),
-            server_default=sa.text("now()"),
-            nullable=False,
-        ),
-        sa.ForeignKeyConstraint(
-            ["assigned_collector_id"],
-            ["users.id"],
-            ondelete="SET NULL",
-        ),
-        sa.PrimaryKeyConstraint("id"),
-        sa.UniqueConstraint("public_code"),
-    )
-
-    op.create_index(
-        "idx_pickup_requests_public_code", "pickup_requests", ["public_code"], unique=True
-    )
-    op.create_index(
-        "idx_pickup_requests_phone", "pickup_requests", ["citizen_phone"], unique=False
-    )
-    op.create_index(
-        "idx_pickup_requests_status", "pickup_requests", ["status"], unique=False
-    )
+    # 1. Create pickupstatus enum idempotently on PostgreSQL
     if bind.dialect.name == "postgresql":
-        op.create_index(
-            "idx_pickup_requests_location",
-            "pickup_requests",
-            ["location"],
-            unique=False,
-            postgresql_using="gist",
+        op.execute(
+            "DO $$ BEGIN CREATE TYPE pickupstatus AS ENUM "
+            "('CREATED', 'DISPATCHED', 'ACCEPTED', 'ARRIVED', 'COMPLETED', 'CANCELLED'); "
+            "EXCEPTION WHEN duplicate_object THEN null; END $$;"
         )
+
+    # 2. Create pickup_requests table & indexes if not already present
+    if not inspector.has_table("pickup_requests"):
+        op.create_table(
+            "pickup_requests",
+            sa.Column("id", sa.UUID(), nullable=False),
+            sa.Column("public_code", sa.String(length=32), nullable=False),
+            sa.Column("citizen_phone", sa.String(length=32), nullable=False),
+            sa.Column(
+                "location",
+                geoalchemy2.types.Geometry(
+                    geometry_type="POINT", srid=4326, from_text="ST_GeomFromEWKT", name="geometry"
+                ),
+                nullable=False,
+            ),
+            sa.Column("address_text", sa.Text(), nullable=True),
+            sa.Column("photo_urls", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
+            sa.Column("categories", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
+            sa.Column(
+                "status",
+                postgresql.ENUM(
+                    "CREATED",
+                    "DISPATCHED",
+                    "ACCEPTED",
+                    "ARRIVED",
+                    "COMPLETED",
+                    "CANCELLED",
+                    name="pickupstatus",
+                    create_type=False,
+                ),
+                nullable=False,
+                server_default="CREATED",
+            ),
+            sa.Column("assigned_collector_id", sa.UUID(), nullable=True),
+            sa.Column(
+                "created_at",
+                sa.DateTime(timezone=True),
+                server_default=sa.text("now()"),
+                nullable=False,
+            ),
+            sa.Column(
+                "updated_at",
+                sa.DateTime(timezone=True),
+                server_default=sa.text("now()"),
+                nullable=False,
+            ),
+            sa.ForeignKeyConstraint(
+                ["assigned_collector_id"],
+                ["users.id"],
+                ondelete="SET NULL",
+            ),
+            sa.PrimaryKeyConstraint("id"),
+            sa.UniqueConstraint("public_code"),
+        )
+
+        op.create_index(
+            "idx_pickup_requests_public_code", "pickup_requests", ["public_code"], unique=True
+        )
+        op.create_index(
+            "idx_pickup_requests_phone", "pickup_requests", ["citizen_phone"], unique=False
+        )
+        op.create_index(
+            "idx_pickup_requests_status", "pickup_requests", ["status"], unique=False
+        )
+        if bind.dialect.name == "postgresql":
+            op.create_index(
+                "idx_pickup_requests_location",
+                "pickup_requests",
+                ["location"],
+                unique=False,
+                postgresql_using="gist",
+            )
 
 
 def downgrade() -> None:

@@ -20,31 +20,46 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
-    # 1. Create system_configs table
-    system_configs_table = op.create_table(
-        "system_configs",
-        sa.Column("key", sa.String(length=128), nullable=False),
-        sa.Column("value", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
-        sa.Column("description", sa.Text(), nullable=True),
-        sa.PrimaryKeyConstraint("key"),
-    )
+    bind = op.get_bind()
+    inspector = sa.inspect(bind)
 
-    # 2. Seed initial configuration payload
-    initial_payload = {
-        "velocity_burst_seconds": 120,
-        "max_gps_jump_km": 50.0,
-        "weight_tolerance_percent": 10.0,
-    }
-    op.bulk_insert(
-        system_configs_table,
-        [
-            {
-                "key": "fraud_thresholds",
-                "value": initial_payload,
-                "description": "Dynamic thresholds for the Isolation Forest and deterministic fraud guards",
-            }
-        ],
-    )
+    # 1. Create system_configs table if not already present
+    if not inspector.has_table("system_configs"):
+        system_configs_table = op.create_table(
+            "system_configs",
+            sa.Column("key", sa.String(length=128), nullable=False),
+            sa.Column("value", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
+            sa.Column("description", sa.Text(), nullable=True),
+            sa.PrimaryKeyConstraint("key"),
+        )
+    else:
+        system_configs_table = sa.table(
+            "system_configs",
+            sa.column("key", sa.String(length=128)),
+            sa.column("value", postgresql.JSONB(astext_type=sa.Text())),
+            sa.column("description", sa.Text()),
+        )
+
+    # 2. Seed initial configuration payload idempotently
+    existing = bind.execute(
+        sa.text("SELECT 1 FROM system_configs WHERE key = 'fraud_thresholds'")
+    ).first()
+    if not existing:
+        initial_payload = {
+            "velocity_burst_seconds": 120,
+            "max_gps_jump_km": 50.0,
+            "weight_tolerance_percent": 10.0,
+        }
+        op.bulk_insert(
+            system_configs_table,
+            [
+                {
+                    "key": "fraud_thresholds",
+                    "value": initial_payload,
+                    "description": "Dynamic thresholds for the Isolation Forest and deterministic fraud guards",
+                }
+            ],
+        )
 
 
 def downgrade() -> None:

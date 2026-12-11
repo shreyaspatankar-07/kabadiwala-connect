@@ -18,17 +18,24 @@ config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-# Set DB URL from settings if available (normalize driver and escape '%' for configparser)
+# Set DB URL from settings if available
 if settings.DATABASE_URL:
-    db_url = settings.DATABASE_URL
-    if db_url.startswith("postgresql://"):
-        db_url = db_url.replace("postgresql://", "postgresql+asyncpg://", 1)
-    config.set_main_option("sqlalchemy.url", db_url.replace("%", "%%"))
+    config.set_main_option("sqlalchemy.url", settings.DATABASE_URL)
+
 target_metadata = Base.metadata
 
 
 def run_migrations_offline() -> None:
-    """Run migrations in 'offline' mode."""
+    """Run migrations in 'offline' mode.
+
+    This configures the context with just a URL
+    and not an Engine, though an Engine is acceptable
+    here as well.  By skipping the Engine creation
+    we don't even need a DBAPI to be available.
+
+    Calls to context.execute() here emit the given string to the
+    script output.
+    """
     url = config.get_main_option("sqlalchemy.url")
     context.configure(
         url=url,
@@ -49,12 +56,12 @@ def do_run_migrations(connection: Connection) -> None:
 
 
 async def run_async_migrations() -> None:
-    """Create an async engine and run migrations inside a connection."""
+    """Create an async Engine and run migrations inside a connection."""
     url = config.get_main_option("sqlalchemy.url") or ""
     connect_args = {}
     if "supabase" in url or "pooler" in url or "sslmode=require" in url or "ssl=require" in url:
         connect_args["ssl"] = "require"
-        if ":6543" in url or "pooler" in url:
+        if "supabase" in url or "pooler" in url or ":6543" in url:
             connect_args["statement_cache_size"] = 0
 
     connectable = async_engine_from_config(

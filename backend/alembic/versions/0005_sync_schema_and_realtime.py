@@ -18,8 +18,23 @@ branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
 
+def _add_column_if_missing(inspector: sa.Inspector, table: str, column: sa.Column) -> None:
+    existing_cols = {c["name"] for c in inspector.get_columns(table)}
+    if column.name not in existing_cols:
+        op.add_column(table, column)
+
+
+def _create_index_if_missing(
+    inspector: sa.Inspector, index_name: str, table: str, columns: list[str]
+) -> None:
+    existing_indexes = {idx["name"] for idx in inspector.get_indexes(table)}
+    if index_name not in existing_indexes:
+        op.create_index(index_name, table, columns, unique=False)
+
+
 def upgrade() -> None:
     bind = op.get_bind()
+    inspector = sa.inspect(bind)
     is_pg = bind.dialect.name == "postgresql"
 
     # 1. Add 'public' to userrole enum on PostgreSQL
@@ -28,11 +43,12 @@ def upgrade() -> None:
             op.execute("ALTER TYPE userrole ADD VALUE IF NOT EXISTS 'public';")
 
     # 2. Reconcile users columns (name, address)
-    op.add_column("users", sa.Column("name", sa.String(length=255), nullable=True))
-    op.add_column("users", sa.Column("address", sa.Text(), nullable=True))
+    _add_column_if_missing(inspector, "users", sa.Column("name", sa.String(length=255), nullable=True))
+    _add_column_if_missing(inspector, "users", sa.Column("address", sa.Text(), nullable=True))
 
     # 3. Reconcile double-confirmation flags on transactions and ledger_entries
-    op.add_column(
+    _add_column_if_missing(
+        inspector,
         "transactions",
         sa.Column(
             "collector_confirmed",
@@ -41,7 +57,8 @@ def upgrade() -> None:
             server_default=sa.text("false"),
         ),
     )
-    op.add_column(
+    _add_column_if_missing(
+        inspector,
         "transactions",
         sa.Column(
             "recycler_confirmed",
@@ -50,20 +67,15 @@ def upgrade() -> None:
             server_default=sa.text("false"),
         ),
     )
-    op.create_index(
-        op.f("ix_transactions_collector_confirmed"),
-        "transactions",
-        ["collector_confirmed"],
-        unique=False,
+    _create_index_if_missing(
+        inspector, op.f("ix_transactions_collector_confirmed"), "transactions", ["collector_confirmed"]
     )
-    op.create_index(
-        op.f("ix_transactions_recycler_confirmed"),
-        "transactions",
-        ["recycler_confirmed"],
-        unique=False,
+    _create_index_if_missing(
+        inspector, op.f("ix_transactions_recycler_confirmed"), "transactions", ["recycler_confirmed"]
     )
 
-    op.add_column(
+    _add_column_if_missing(
+        inspector,
         "ledger_entries",
         sa.Column(
             "collector_confirmed",
@@ -72,7 +84,8 @@ def upgrade() -> None:
             server_default=sa.text("false"),
         ),
     )
-    op.add_column(
+    _add_column_if_missing(
+        inspector,
         "ledger_entries",
         sa.Column(
             "recycler_confirmed",
@@ -81,25 +94,27 @@ def upgrade() -> None:
             server_default=sa.text("false"),
         ),
     )
-    op.create_index(
+    _create_index_if_missing(
+        inspector,
         op.f("ix_ledger_entries_collector_confirmed"),
         "ledger_entries",
         ["collector_confirmed"],
-        unique=False,
     )
-    op.create_index(
+    _create_index_if_missing(
+        inspector,
         op.f("ix_ledger_entries_recycler_confirmed"),
         "ledger_entries",
         ["recycler_confirmed"],
-        unique=False,
     )
 
     # 4. Add weight_category and preferred_time_slot to pickup_requests
-    op.add_column(
+    _add_column_if_missing(
+        inspector,
         "pickup_requests",
         sa.Column("weight_category", sa.String(length=32), nullable=True),
     )
-    op.add_column(
+    _add_column_if_missing(
+        inspector,
         "pickup_requests",
         sa.Column("preferred_time_slot", sa.String(length=64), nullable=True),
     )
