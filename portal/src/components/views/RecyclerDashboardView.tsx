@@ -24,6 +24,7 @@ export function RecyclerDashboardView() {
     recyclerName: string;
     authorizationNumber: string;
     authorizationValidTill: string;
+    materialsAccepted: string[];
     offeredRates: Record<string, number>;
   } | null>(null);
   const [pendingPaymentsCount, setPendingPaymentsCount] = useState<number>(
@@ -38,6 +39,7 @@ export function RecyclerDashboardView() {
           recyclerName: card.recycler_name,
           authorizationNumber: card.authorization_number,
           authorizationValidTill: card.authorization_valid_till,
+          materialsAccepted: card.materials_accepted || [],
           offeredRates: card.offered_rates || {},
         });
         return;
@@ -246,10 +248,20 @@ export function RecyclerDashboardView() {
             <span className="text-xs text-emerald-400">{t.liveSyncedRateCard}</span>
           </h3>
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-            {(rateCardMeta && Object.keys(rateCardMeta.offeredRates).length > 0
-              ? Object.entries(rateCardMeta.offeredRates).map(([cat, rate]) => ({
+            {(rateCardMeta &&
+            (rateCardMeta.materialsAccepted.length > 0 ||
+              Object.keys(rateCardMeta.offeredRates).length > 0)
+              ? Array.from(
+                  new Set([
+                    ...rateCardMeta.materialsAccepted,
+                    ...Object.keys(rateCardMeta.offeredRates),
+                  ])
+                ).map((cat) => ({
                   cat,
-                  rate,
+                  rate:
+                    rateCardMeta.offeredRates[cat] ??
+                    mockRecyclerProfile.offeredRates[cat as keyof typeof mockRecyclerProfile.offeredRates] ??
+                    0,
                 }))
               : liveRates.length > 0
               ? liveRates.map((item) => ({

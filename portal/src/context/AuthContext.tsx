@@ -39,8 +39,8 @@ const defaultRecyclerUser: UserSession = {
 
 const defaultAdminUser: UserSession = {
   id: "ADM-01",
-  email: "admin@jnarddc.gov.in",
-  name: "JNARDDC Admin Compliance Officer",
+  email: "admin@kabadiwalaconnect.xyz",
+  name: "EPR Compliance Admin Officer",
   role: "admin",
   isVerified: true,
 };

@@ -14,12 +14,14 @@ from datetime import date
 from typing import Any
 
 from geoalchemy2.elements import WKTElement
+from sqlalchemy import delete, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.schema import (
     AuthorizationBody,
     AuthorizationStatus,
     Recycler,
+    Transaction,
 )
 
 MULTI_RECYCLERS: list[dict[str, Any]] = [
@@ -30,14 +32,14 @@ MULTI_RECYCLERS: list[dict[str, Any]] = [
         "authorization_number": "MPCB/EPR/2024/REC-A01",
         "phone": "+91-98200-10001",
         "email": "recycler-a@kabadiwaconnect.xyz",
-        "lat": 19.0760,
-        "lng": 72.8777,
-        "district": "Mumbai",
+        "lat": 20.9320,
+        "lng": 77.7523,
+        "district": "Amravati",
         "offered_rates": {
             "PCB": 420.0,
             "Cables": 310.0,
             "LCD": 95.0,
-            "Motors_Magnets": 160.0,
+            "Motors_Magnets": 190.0,
         },
     },
     {
@@ -51,7 +53,7 @@ MULTI_RECYCLERS: list[dict[str, Any]] = [
         "lng": 73.8567,
         "district": "Pune",
         "offered_rates": {
-            "Batteries": 88.0,
+            "Batteries": 120.0,
             "Motors_Magnets": 175.0,
             "Cables": 295.0,
         },
@@ -63,21 +65,30 @@ MULTI_RECYCLERS: list[dict[str, Any]] = [
         "authorization_number": "MPCB/EPR/2024/REC-C03",
         "phone": "+91-98200-10003",
         "email": "recycler-c@kabadiwaconnect.xyz",
-        "lat": 19.2183,
-        "lng": 72.9781,
-        "district": "Thane",
+        "lat": 19.0760,
+        "lng": 72.8777,
+        "district": "Mumbai",
         "offered_rates": {
             "PCB": 400.0,
-            "CRT": 14.0,
-            "Mixed_Plastics": 22.0,
-            "Other": 18.0,
+            "CRT": 45.0,
+            "Mixed_Plastics": 35.0,
+            "Other": 80.0,
         },
     },
 ]
 
+ACTIVE_RECYCLER_IDS = tuple(r["id"] for r in MULTI_RECYCLERS)
+
 
 async def seed_multi_recyclers(db: AsyncSession, commit: bool = True) -> int:
-    """Insert or update REC-A/B/C. Returns the number of recyclers seeded."""
+    """Insert or update REC-A/B/C and remove any legacy demo recyclers."""
+    await db.execute(
+        update(Transaction)
+        .where(Transaction.recycler_id.is_not(None), Transaction.recycler_id.notin_(ACTIVE_RECYCLER_IDS))
+        .values(recycler_id=None)
+    )
+    await db.execute(delete(Recycler).where(Recycler.id.notin_(ACTIVE_RECYCLER_IDS)))
+
     seeded = 0
     for data in MULTI_RECYCLERS:
         existing = await db.get(Recycler, data["id"])

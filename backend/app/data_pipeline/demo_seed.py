@@ -289,49 +289,15 @@ async def seed_demo_data(db: AsyncSession) -> dict[str, int]:
     seeded_counts["safety_topics"] = safety_count
     print(f"   -> Seeded {safety_count} safety topics.")
 
-    # 2. Seed Recyclers
-    print("2. Seeding 8 Authorized Recyclers across 6 Districts...")
-    recycler_count = 0
-    for r_data in DEMO_RECYCLERS:
-        existing = await db.get(Recycler, r_data["id"])
-        pt = WKTElement(f"POINT({r_data['lng']} {r_data['lat']})", srid=4326)
-        if not existing:
-            rec = Recycler(
-                id=r_data["id"],
-                name=r_data["name"],
-                facility_location=pt,
-                materials_accepted=list(r_data["rates"].keys()),
-                authorization_number=r_data["cpcb_reg_no"],
-                authorization_body=r_data["body"],
-                authorization_status=AuthorizationStatus.VERIFIED,
-                authorization_valid_till=date(2028, 12, 31),
-                phone=r_data["phone"],
-                offered_rates=r_data["rates"],
-                pickup_available=r_data["pickup_available"],
-                pickup_radius_km=r_data["pickup_radius_km"],
-                service_area={"districts": [r_data["district"]]},
-                rating=r_data["rating"],
-            )
-            db.add(rec)
-            recycler_count += 1
-        else:
-            existing.name = r_data["name"]
-            existing.facility_location = pt
-            existing.offered_rates = r_data["rates"]
-            existing.pickup_available = r_data["pickup_available"]
-            existing.rating = r_data["rating"]
-            recycler_count += 1
-    await db.commit()
-    seeded_counts["recyclers"] = recycler_count
-    print(f"   -> Seeded/verified {recycler_count} authorized recyclers.")
-
-    # 2b. Seed the three multi-recycler demo accounts (REC-A / REC-B / REC-C)
+    # 2. Seed ONLY REC-A / REC-B / REC-C (removing legacy demo recyclers)
+    print("2. Seeding authorized recyclers (REC-A, REC-B, REC-C)...")
     from app.data_pipeline.multi_recycler_seed import seed_multi_recyclers
 
     multi_count = await seed_multi_recyclers(db, commit=False)
     await db.commit()
+    seeded_counts["recyclers"] = multi_count
     seeded_counts["multi_recyclers"] = multi_count
-    print(f"   -> Seeded/verified {multi_count} multi-recycler accounts (REC-A/B/C).")
+    print(f"   -> Seeded/verified {multi_count} authorized recyclers (REC-A/B/C).")
 
     # 3. Seed 60 Days Price History across all 7 categories in all 6 districts
     print("3. Seeding 60-day Price History across Maharashtra districts...")

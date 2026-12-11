@@ -156,7 +156,7 @@ export function Sidebar({ activeTab, setActiveTab }: SidebarProps) {
             <p className="text-xs font-bold text-slate-200">E-Waste Rules 2022</p>
           </div>
           <p className="text-[11px] text-slate-400 mt-1">
-            SIH PS 26229 Compliant System
+            CPCB EPR Traceability System
           </p>
         </div>
       </div>

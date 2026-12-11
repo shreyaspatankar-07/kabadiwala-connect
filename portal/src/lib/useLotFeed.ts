@@ -52,10 +52,8 @@ export function useLotFeed({
   const refresh = useCallback(async () => {
     const live = await fetchLiveLots();
     if (!mountedRef.current) return;
-    if (live.length > 0) {
-      setLots(live);
-      lastSeenRef.current = new Date().toISOString();
-    }
+    setLots(live);
+    lastSeenRef.current = new Date().toISOString();
   }, []);
 
   // ── Polling fallback (runs when socket is down) ───────────────────────────
@@ -65,10 +63,8 @@ export function useLotFeed({
     pollRef.current = setInterval(async () => {
       const live = await fetchLiveLots();
       if (!mountedRef.current) return;
-      if (live.length > 0) {
-        setLots(live);
-        lastSeenRef.current = new Date().toISOString();
-      }
+      setLots(live);
+      lastSeenRef.current = new Date().toISOString();
     }, pollIntervalMs);
   }, [pollIntervalMs]);
 

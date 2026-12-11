@@ -210,7 +210,7 @@ export default function PortalPage() {
                     </div>
                     <div className="text-sm font-black text-white">Govt Admin</div>
                     <p className="text-[11px] text-slate-400 mt-1 leading-snug">
-                      Ministry of Mines / JNARDDC compliance & anomaly audit.
+                      EPR compliance & anomaly audit.
                     </p>
                   </div>
                   <div className="mt-3 pt-2 border-t border-slate-700/50 flex items-center justify-between text-[11px] font-bold text-amber-400">
@@ -515,7 +515,7 @@ export default function PortalPage() {
               </div>
               <h2 className="text-xl font-bold text-white">Access Restricted</h2>
               <p className="text-xs text-slate-400 leading-relaxed">
-                This section requires JNARDDC Administrator privileges. Log in with an administrator account (e.g. <span className="font-mono text-amber-300">admin@jnarddc.gov.in</span>) to access compliance verification and governance tools.
+                This section requires EPR Administrator privileges. Log in with an administrator account to access compliance verification and governance tools.
               </p>
               <button
                 onClick={() => setActiveTab("dashboard")}

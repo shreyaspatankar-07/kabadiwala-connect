@@ -4,7 +4,7 @@ import { AuthProvider } from "../context/AuthContext";
 import { LanguageProvider } from "../context/LanguageContext";
 
 export const metadata: Metadata = {
-  title: "Kabadiwala Connect | JNARDDC EPR Recycler & Admin Portal",
+  title: "Kabadiwala Connect | EPR Recycler & Admin Portal",
   description:
     "Vernacular, low-literacy offline-tolerant platform connecting informal e-waste collectors with authorized recyclers under E-Waste Rules 2022.",
 };

@@ -372,8 +372,11 @@ class SyncEngine {
                 );
           }
 
-          // 3. Recyclers directory
+          // 3. Recyclers directory — replace stale cached buyers with authoritative server list
           final recyclers = data['recyclers'] as List<dynamic>? ?? [];
+          if (recyclers.isNotEmpty) {
+            await _db.delete(_db.cachedRecyclers).go();
+          }
           for (final r in recyclers) {
             if (r is! Map<String, dynamic>) continue;
             await _db.into(_db.cachedRecyclers).insertOnConflictUpdate(

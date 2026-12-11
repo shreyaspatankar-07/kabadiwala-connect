@@ -190,3 +190,36 @@ async def test_recycler_scoping_lots_rate_card_and_compliance(db_session: AsyncS
             assert r_put.json()["form_v"]["submitted"] is True
     finally:
         app.dependency_overrides.clear()
+
+
+@pytest.mark.asyncio
+async def test_seed_multi_recyclers_removes_legacy_recyclers(db_session: AsyncSession):
+    from sqlalchemy import select
+
+    from app.data_pipeline.multi_recycler_seed import seed_multi_recyclers
+
+    db_session.add(
+        Recycler(
+            id="REC-SYNTH-LEGACY",
+            name="JNARDDC Certified Circular Metals",
+            facility_location=WKTElement("POINT(72.87 19.07)", srid=4326),
+            materials_accepted=["PCB"],
+            authorization_number="LEGACY/001",
+            authorization_body=AuthorizationBody.CPCB,
+            authorization_status=AuthorizationStatus.VERIFIED,
+            authorization_valid_till=date(2027, 12, 31),
+            phone="+919820000000",
+        )
+    )
+    await db_session.commit()
+
+    count = await seed_multi_recyclers(db_session)
+    assert count == 3
+
+    rows = (await db_session.execute(select(Recycler).order_by(Recycler.id))).scalars().all()
+    assert [r.id for r in rows] == ["REC-A", "REC-B", "REC-C"]
+    assert [r.name for r in rows] == [
+        "Authorized Recycler A",
+        "Authorized Recycler B",
+        "Authorized Recycler C",
+    ]

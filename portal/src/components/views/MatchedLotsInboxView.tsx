@@ -2,7 +2,9 @@
 "use client";
 
 import React, { useState, useCallback } from "react";
+import { useAuth } from "../../context/AuthContext";
 import { useLanguage } from "../../context/LanguageContext";
+import { formatEnumLabel } from "../../lib/i18n";
 import { mockMatchedLots, updateLotStatusApi } from "../../lib/api";
 import { useLotFeed } from "../../lib/useLotFeed";
 import { MatchedLot } from "../../lib/types";
@@ -20,6 +22,7 @@ import {
 } from "lucide-react";
 
 export function MatchedLotsInboxView() {
+  const { user } = useAuth();
   const { t } = useLanguage();
   const [counterModalLot, setCounterModalLot] = useState<MatchedLot | null>(null);
   const [counterRate, setCounterRate] = useState<string>("");
@@ -27,16 +30,17 @@ export function MatchedLotsInboxView() {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [lastUpdatedTime, setLastUpdatedTime] = useState<string>("Just now");
 
+  const activeRecyclerId = user?.recyclerId || "";
   // Real-time lot feed: WebSocket primary, REST polling fallback on disconnect.
-  // Falls back to mockMatchedLots as initialLots so the UI is never empty.
+  // When logged in as a real recycler (REC-A/B/C), start with empty list and load live scoped lots.
   const {
     lots,
     connectionStatus,
     isConnected,
     refresh: feedRefresh,
   } = useLotFeed({
-    recycler_id: "REC-ECO-01", // TODO: replace with auth context recycler_id
-    initialLots: mockMatchedLots,
+    recycler_id: activeRecyclerId,
+    initialLots: activeRecyclerId ? [] : mockMatchedLots,
   });
 
   const refreshLots = useCallback(async () => {
@@ -172,10 +176,10 @@ export function MatchedLotsInboxView() {
                   />
                   <div className="absolute top-3 left-3 flex gap-2">
                     <span className="bg-slate-900/90 backdrop-blur text-white text-xs font-black px-2.5 py-1 rounded-lg border border-slate-700">
-                      {lot.category}
+                      {formatEnumLabel(lot.category, t as unknown as Record<string, string>)}
                     </span>
                     <span className="bg-emerald-600 text-white text-xs font-bold px-2 py-1 rounded-lg shadow">
-                      {lot.subCategory || "Standard"}
+                      {formatEnumLabel(lot.subCategory || "Standard", t as unknown as Record<string, string>)}
                     </span>
                   </div>
                   <div className="absolute top-3 right-3">
