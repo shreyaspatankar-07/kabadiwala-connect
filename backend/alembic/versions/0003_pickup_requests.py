@@ -87,23 +87,36 @@ def upgrade() -> None:
             sa.UniqueConstraint("public_code"),
         )
 
+    op.create_index(
+        "idx_pickup_requests_public_code",
+        "pickup_requests",
+        ["public_code"],
+        unique=True,
+        if_not_exists=True,
+    )
+    op.create_index(
+        "idx_pickup_requests_phone",
+        "pickup_requests",
+        ["citizen_phone"],
+        unique=False,
+        if_not_exists=True,
+    )
+    op.create_index(
+        "idx_pickup_requests_status",
+        "pickup_requests",
+        ["status"],
+        unique=False,
+        if_not_exists=True,
+    )
+    if bind.dialect.name == "postgresql":
         op.create_index(
-            "idx_pickup_requests_public_code", "pickup_requests", ["public_code"], unique=True
+            "idx_pickup_requests_location",
+            "pickup_requests",
+            ["location"],
+            unique=False,
+            postgresql_using="gist",
+            if_not_exists=True,
         )
-        op.create_index(
-            "idx_pickup_requests_phone", "pickup_requests", ["citizen_phone"], unique=False
-        )
-        op.create_index(
-            "idx_pickup_requests_status", "pickup_requests", ["status"], unique=False
-        )
-        if bind.dialect.name == "postgresql":
-            op.create_index(
-                "idx_pickup_requests_location",
-                "pickup_requests",
-                ["location"],
-                unique=False,
-                postgresql_using="gist",
-            )
 
 
 def downgrade() -> None:

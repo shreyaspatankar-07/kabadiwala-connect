@@ -35,7 +35,7 @@ def _create_index_if_missing(
         existing_indexes = {idx["name"] for idx in inspector.get_indexes(table)}
         if index_name in existing_indexes:
             return
-    op.create_index(index_name, table, columns, unique=False)
+    op.create_index(index_name, table, columns, unique=False, if_not_exists=True)
 
 
 def upgrade() -> None:
@@ -43,7 +43,7 @@ def upgrade() -> None:
     inspector = None if context.is_offline_mode() else sa.inspect(bind)
     is_pg = bind.dialect.name == "postgresql"
 
-    # 1. Add 'public' to userrole enum on PostgreSQL safely
+    # 1. Add 'public' to userrole enum on PostgreSQL safely using autocommit_block when missing
     if is_pg:
         has_public = False
         if not context.is_offline_mode():
@@ -58,7 +58,8 @@ def upgrade() -> None:
                 is not None
             )
         if not has_public:
-            op.execute("ALTER TYPE userrole ADD VALUE IF NOT EXISTS 'public';")
+            with op.get_context().autocommit_block():
+                op.execute("ALTER TYPE userrole ADD VALUE IF NOT EXISTS 'public';")
 
     # 2. Reconcile users columns (name, address)
     _add_column_if_missing(inspector, "users", sa.Column("name", sa.String(length=255), nullable=True))
@@ -142,13 +143,30 @@ def upgrade() -> None:
         op.execute(
             """
             DO $$
+            DECLARE
+                t text;
             BEGIN
                 IF EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'supabase_realtime') THEN
-                    BEGIN
-                        ALTER PUBLICATION supabase_realtime ADD TABLE prices, pickup_requests, transactions, traceability;
-                    EXCEPTION WHEN duplicate_object THEN
-                        NULL;
-                    END;
+                    FOREACH t IN ARRAY ARRAY[
+                        'pickup_requests',
+                        'handover_batches',
+                        'prices',
+                        'collector_profiles',
+                        'transactions',
+                        'traceability'
+                    ] LOOP
+                        IF EXISTS (
+                            SELECT 1 FROM pg_tables
+                            WHERE schemaname = 'public' AND tablename = t
+                        ) AND NOT EXISTS (
+                            SELECT 1 FROM pg_publication_tables
+                            WHERE pubname = 'supabase_realtime'
+                              AND schemaname = 'public'
+                              AND tablename = t
+                        ) THEN
+                            EXECUTE format('ALTER PUBLICATION supabase_realtime ADD TABLE public.%I', t);
+                        END IF;
+                    END LOOP;
                 END IF;
             END
             $$;
