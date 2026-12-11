@@ -9,7 +9,7 @@ Create Date: 2026-12-11 00:45:00.000000
 from collections.abc import Sequence
 
 import sqlalchemy as sa
-from alembic import op
+from alembic import context, op
 
 # revision identifiers, used by Alembic.
 revision: str = "0005_sync_schema_and_realtime"
@@ -18,28 +18,46 @@ branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
 
-def _add_column_if_missing(inspector: sa.Inspector, table: str, column: sa.Column) -> None:
-    existing_cols = {c["name"] for c in inspector.get_columns(table)}
-    if column.name not in existing_cols:
-        op.add_column(table, column)
+def _add_column_if_missing(
+    inspector: sa.Inspector | None, table: str, column: sa.Column
+) -> None:
+    if inspector is not None:
+        existing_cols = {c["name"] for c in inspector.get_columns(table)}
+        if column.name in existing_cols:
+            return
+    op.add_column(table, column)
 
 
 def _create_index_if_missing(
-    inspector: sa.Inspector, index_name: str, table: str, columns: list[str]
+    inspector: sa.Inspector | None, index_name: str, table: str, columns: list[str]
 ) -> None:
-    existing_indexes = {idx["name"] for idx in inspector.get_indexes(table)}
-    if index_name not in existing_indexes:
-        op.create_index(index_name, table, columns, unique=False)
+    if inspector is not None:
+        existing_indexes = {idx["name"] for idx in inspector.get_indexes(table)}
+        if index_name in existing_indexes:
+            return
+    op.create_index(index_name, table, columns, unique=False)
 
 
 def upgrade() -> None:
     bind = op.get_bind()
-    inspector = sa.inspect(bind)
+    inspector = None if context.is_offline_mode() else sa.inspect(bind)
     is_pg = bind.dialect.name == "postgresql"
 
-    # 1. Add 'public' to userrole enum on PostgreSQL
+    # 1. Add 'public' to userrole enum on PostgreSQL safely
     if is_pg:
-        with op.get_context().autocommit_block():
+        has_public = False
+        if not context.is_offline_mode():
+            has_public = (
+                bind.execute(
+                    sa.text(
+                        "SELECT 1 FROM pg_enum e "
+                        "JOIN pg_type t ON e.enumtypid = t.oid "
+                        "WHERE t.typname = 'userrole' AND e.enumlabel = 'public'"
+                    )
+                ).first()
+                is not None
+            )
+        if not has_public:
             op.execute("ALTER TYPE userrole ADD VALUE IF NOT EXISTS 'public';")
 
     # 2. Reconcile users columns (name, address)

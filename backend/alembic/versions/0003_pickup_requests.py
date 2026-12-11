@@ -10,7 +10,7 @@ from collections.abc import Sequence
 
 import geoalchemy2
 import sqlalchemy as sa
-from alembic import op
+from alembic import context, op
 from sqlalchemy.dialects import postgresql
 
 # revision identifiers, used by Alembic.
@@ -22,7 +22,7 @@ depends_on: str | Sequence[str] | None = None
 
 def upgrade() -> None:
     bind = op.get_bind()
-    inspector = sa.inspect(bind)
+    inspector = None if context.is_offline_mode() else sa.inspect(bind)
 
     # 1. Create pickupstatus enum idempotently on PostgreSQL
     if bind.dialect.name == "postgresql":
@@ -33,7 +33,8 @@ def upgrade() -> None:
         )
 
     # 2. Create pickup_requests table & indexes if not already present
-    if not inspector.has_table("pickup_requests"):
+    table_exists = inspector is not None and inspector.has_table("pickup_requests")
+    if not table_exists:
         op.create_table(
             "pickup_requests",
             sa.Column("id", sa.UUID(), nullable=False),
