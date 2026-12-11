@@ -15,13 +15,18 @@ engine_kwargs = {
     "pool_recycle": 1800,  # Prevent stale connection drops on cloud firewalls
 }
 
-# Apply cloud pool limits and Supabase connection pooler safeguards
+# Apply cloud pool limits, asyncpg driver normalization, and Supabase pooler safeguards
 db_url = settings.DATABASE_URL
+for prefix in ("postgres://", "postgresql://", "postgresql+psycopg://"):
+    if db_url.startswith(prefix):
+        db_url = db_url.replace(prefix, "postgresql+asyncpg://", 1)
+        break
+
 if "supabase" in db_url or "pooler" in db_url or "sslmode=require" in db_url or "ssl=require" in db_url:
     connect_args["ssl"] = "require"
     # When connecting via Supabase PgBouncer/Supavisor transaction pooler (port 6543),
     # asyncpg prepared statements must be disabled.
-    if ":6543" in db_url:
+    if ":6543" in db_url or "pooler" in db_url:
         connect_args["statement_cache_size"] = 0
 
 if not db_url.startswith("sqlite"):
