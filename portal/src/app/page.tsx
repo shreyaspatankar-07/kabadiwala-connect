@@ -233,21 +233,30 @@ export default function PortalPage() {
                 </div>
 
                 {/* Quick 1-Click Demo Shortcut */}
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   {loginRole === "recycler" && (
-                    <button
-                      type="button"
-                      data-testid="btn-demo-recycler"
-                      onClick={async () => {
-                        setEmail("recycler@ecorecycle.in");
-                        setPassword("recycler123");
-                        await login("recycler@ecorecycle.in", "recycler");
-                        setActiveTab("dashboard");
-                      }}
-                      className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold rounded-lg transition shadow"
-                    >
-                      1-Click Recycler Demo
-                    </button>
+                    <>
+                      {[
+                        { id: "REC-A", label: "Recycler A", email: "recycler-a@kabadiwaconnect.xyz" },
+                        { id: "REC-B", label: "Recycler B", email: "recycler-b@kabadiwaconnect.xyz" },
+                        { id: "REC-C", label: "Recycler C", email: "recycler-c@kabadiwaconnect.xyz" },
+                      ].map((acct) => (
+                        <button
+                          key={acct.id}
+                          type="button"
+                          data-testid={`btn-demo-${acct.id.toLowerCase()}`}
+                          onClick={async () => {
+                            setEmail(acct.email);
+                            setPassword("recycler123");
+                            await login(acct.email, "recycler", "recycler123");
+                            setActiveTab("dashboard");
+                          }}
+                          className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold rounded-lg transition shadow"
+                        >
+                          {acct.label}
+                        </button>
+                      ))}
+                    </>
                   )}
                   {loginRole === "admin" && (
                     <button
@@ -284,10 +293,10 @@ export default function PortalPage() {
 
               {/* Hardcoded Credentials Callout for Recycler & Admin */}
               {loginRole === "recycler" && (
-                <div className="p-3 bg-emerald-950/40 border border-emerald-500/30 rounded-xl text-xs text-slate-300">
-                  <div className="font-bold text-emerald-400">Hardcoded Demo Credentials:</div>
-                  <div className="font-mono mt-0.5 text-white">
-                    Email: <span className="text-emerald-300 font-bold">recycler@ecorecycle.in</span> | Password: <span className="text-emerald-300 font-bold">recycler123</span>
+                <div className="p-3 bg-emerald-950/40 border border-emerald-500/30 rounded-xl text-xs text-slate-300 space-y-1">
+                  <div className="font-bold text-emerald-400">Authorized Recycler Demo Accounts (Password: recycler123):</div>
+                  <div className="font-mono text-[11px] text-white">
+                    REC-A: <span className="text-emerald-300 font-bold">recycler-a@kabadiwaconnect.xyz</span> • REC-B: <span className="text-emerald-300 font-bold">recycler-b@kabadiwaconnect.xyz</span> • REC-C: <span className="text-emerald-300 font-bold">recycler-c@kabadiwaconnect.xyz</span>
                   </div>
                 </div>
               )}
@@ -429,7 +438,7 @@ export default function PortalPage() {
                       required
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
-                      placeholder="e.g. recycler@ecorecycle.in or admin@jnarddc.gov.in"
+                      placeholder="e.g. recycler-a@kabadiwaconnect.xyz"
                       data-testid="input-email"
                       className="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-2.5 text-white text-sm font-semibold focus:outline-none focus:border-emerald-500"
                     />

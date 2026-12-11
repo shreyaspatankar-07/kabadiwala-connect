@@ -47,7 +47,7 @@ from app.services.safety_service import SafetyService
 DEMO_RECYCLERS = [
     {
         "id": "REC-SYNTH-001",
-        "name": "Maharashtra Green E-Solutions (Synthetic)",
+        "name": "Mumbai Circular Metals A (Synthetic)",
         "district": "Mumbai",
         "lat": 19.0760,
         "lng": 72.8777,

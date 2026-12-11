@@ -28,12 +28,12 @@ const defaultPublicUser: UserSession = {
 };
 
 const defaultRecyclerUser: UserSession = {
-  id: "REC-01",
-  email: "recycler@ecorecycle.in",
-  name: "Maharashtra Eco-Recyclers",
+  id: "REC-A",
+  email: "recycler-a@kabadiwaconnect.xyz",
+  name: "Authorized Recycler A",
   role: "recycler",
-  recyclerId: "REC-ECO-01",
-  authorizationNumber: "MPCB/EPR/2024/REC-4019",
+  recyclerId: "REC-A",
+  authorizationNumber: "MPCB/EPR/2024/REC-A01",
   isVerified: true,
 };
 
@@ -78,6 +78,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
 
     let token: string | undefined;
+    let backendRecyclerId: string | undefined;
+    let backendName: string | undefined;
     if (password) {
       try {
         const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api/v1";
@@ -89,6 +91,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (res.ok) {
           const data = await res.json();
           token = data.access_token;
+          backendRecyclerId = data.recycler_id || undefined;
+          backendName = data.name || undefined;
         }
       } catch {
         // Fallback to local offline session gracefully
@@ -101,7 +105,36 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } else if (effectiveRole === "public") {
       newUser = { ...defaultPublicUser, email: cleanEmail || "citizen@mumbai.gov.in", token, ...customUser };
     } else {
-      newUser = { ...defaultRecyclerUser, email: cleanEmail || "recycler@ecorecycle.in", token, ...customUser };
+      const inferredRecyclerId =
+        backendRecyclerId ||
+        (cleanEmail.includes("recycler-b")
+          ? "REC-B"
+          : cleanEmail.includes("recycler-c")
+          ? "REC-C"
+          : "REC-A");
+      const inferredName =
+        backendName ||
+        (inferredRecyclerId === "REC-B"
+          ? "Authorized Recycler B"
+          : inferredRecyclerId === "REC-C"
+          ? "Authorized Recycler C"
+          : "Authorized Recycler A");
+      const inferredAuth =
+        inferredRecyclerId === "REC-B"
+          ? "MPCB/EPR/2024/REC-B02"
+          : inferredRecyclerId === "REC-C"
+          ? "MPCB/EPR/2024/REC-C03"
+          : "MPCB/EPR/2024/REC-A01";
+      newUser = {
+        ...defaultRecyclerUser,
+        id: inferredRecyclerId,
+        recyclerId: inferredRecyclerId,
+        name: inferredName,
+        authorizationNumber: inferredAuth,
+        email: cleanEmail || "recycler-a@kabadiwaconnect.xyz",
+        token,
+        ...customUser,
+      };
     }
 
     setUser(newUser);

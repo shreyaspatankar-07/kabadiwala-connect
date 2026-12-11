@@ -398,11 +398,11 @@ export async function fetchSettledLotsApi(
 
 // Mock dataset for immediate testability and offline demonstration
 export const mockRecyclerProfile: RecyclerProfile = {
-  id: "REC-ECO-01",
-  name: "Maharashtra Eco-Recyclers Pvt Ltd",
-  email: "recycler@ecorecycle.com",
-  phone: "+91 98200 99999",
-  authorizationNumber: "MPCB/EPR/2024/REC-4019",
+  id: "REC-A",
+  name: "Authorized Recycler A",
+  email: "recycler-a@kabadiwaconnect.xyz",
+  phone: "+91 98200 10001",
+  authorizationNumber: "MPCB/EPR/2024/REC-A01",
   authorizationBody: "MPCB",
   authorizationStatus: "verified",
   authorizationValidTill: "2027-08-31",

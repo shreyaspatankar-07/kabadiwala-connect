@@ -132,17 +132,27 @@ async def test_public_user_registration_and_hardcoded_logins(async_client: Async
     assert pub_data["role"] == "public"
     assert pub_data["name"] == "Rohan Deshmukh"
 
-    # 2. Hardcoded Recycler login
-    rec_resp = await async_client.post(
+    # 2. Hardcoded Recycler login (only REC-A / REC-B / REC-C)
+    legacy_resp = await async_client.post(
         "/api/v1/auth/login",
         json={
             "email": "recycler@ecorecycle.in",
             "password": "recycler123",
         },
     )
+    assert legacy_resp.status_code == 401
+
+    rec_resp = await async_client.post(
+        "/api/v1/auth/login",
+        json={
+            "email": "recycler-a@kabadiwaconnect.xyz",
+            "password": "recycler123",
+        },
+    )
     assert rec_resp.status_code == 200
     rec_data = rec_resp.json()
     assert rec_data["role"] == "recycler"
+    assert rec_data["name"] == "Authorized Recycler A"
     assert "access_token" in rec_data
 
     # 3. Hardcoded Admin login

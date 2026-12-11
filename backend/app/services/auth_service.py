@@ -127,12 +127,6 @@ class AuthService:
         )
 
     HARDCODED_ACCOUNTS = {
-        "recycler@ecorecycle.in": {
-            "password": "recycler123",
-            "role": UserRole.RECYCLER,
-            "name": "Maharashtra Eco-Recyclers",
-            "recycler_id": "REC-SYNTH-001",
-        },
         "recycler-a@kabadiwaconnect.xyz": {
             "password": "recycler123",
             "role": UserRole.RECYCLER,
