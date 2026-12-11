@@ -79,14 +79,16 @@ class PickupDispatchNotifier extends StateNotifier<PickupDispatchState> {
         if (response.statusCode == 200) {
           final List<dynamic> data = jsonDecode(response.body);
           final items = data
-              .map((json) => PickupRequestDto.fromJson(json as Map<String, dynamic>))
+              .map((json) =>
+                  PickupRequestDto.fromJson(json as Map<String, dynamic>))
               .where((p) => !state.dismissedPickupIds.contains(p.id))
               .toList();
 
           // Play vernacular voice alert if new pickup is discovered
           if (items.isNotEmpty && playAudioAlert) {
             final first = items.first;
-            final distStr = (first.estimatedDistanceKm ?? 1.5).toStringAsFixed(1);
+            final distStr =
+                (first.estimatedDistanceKm ?? 1.5).toStringAsFixed(1);
             final catsStr = first.categories.join(', ');
             final prompt = 'नवीन पिकअप उपलब्ध — $distStr किमी दूर, $catsStr';
             await _audioService.speak(prompt);
@@ -119,7 +121,8 @@ class PickupDispatchNotifier extends StateNotifier<PickupDispatchState> {
 
         if (response.statusCode == 200) {
           final updated = PickupRequestDto.fromJson(jsonDecode(response.body));
-          final remaining = state.nearbyPickups.where((p) => p.id != pickup.id).toList();
+          final remaining =
+              state.nearbyPickups.where((p) => p.id != pickup.id).toList();
 
           state = state.copyWith(
             activePickup: updated,
@@ -127,7 +130,8 @@ class PickupDispatchNotifier extends StateNotifier<PickupDispatchState> {
             isLoading: false,
           );
 
-          await _audioService.speak('पिकअप स्वीकारले आहे. नॅव्हिगेशन सुरू करा.');
+          await _audioService
+              .speak('पिकअप स्वीकारले आहे. नॅव्हिगेशन सुरू करा.');
           return true;
         }
       } catch (e) {
@@ -136,9 +140,10 @@ class PickupDispatchNotifier extends StateNotifier<PickupDispatchState> {
     }
 
     // Local optimistic acceptance if offline
-    final collectorId =
-        await SessionService.getCollectorId() ?? await SessionService.getOrCreateCollectorId();
-    final remaining = state.nearbyPickups.where((p) => p.id != pickup.id).toList();
+    final collectorId = await SessionService.getCollectorId() ??
+        await SessionService.getOrCreateCollectorId();
+    final remaining =
+        state.nearbyPickups.where((p) => p.id != pickup.id).toList();
     state = state.copyWith(
       activePickup: PickupRequestDto(
         id: pickup.id,
@@ -152,6 +157,7 @@ class PickupDispatchNotifier extends StateNotifier<PickupDispatchState> {
         estimatedDistanceKm: pickup.estimatedDistanceKm,
         assignedCollectorId: collectorId,
         citizenPhone: pickup.citizenPhone,
+        customerName: pickup.customerName,
         weightCategory: pickup.weightCategory,
         preferredTimeSlot: pickup.preferredTimeSlot,
         createdAt: pickup.createdAt,
@@ -218,6 +224,7 @@ class PickupDispatchNotifier extends StateNotifier<PickupDispatchState> {
           estimatedDistanceKm: state.activePickup!.estimatedDistanceKm,
           assignedCollectorId: state.activePickup!.assignedCollectorId,
           citizenPhone: state.activePickup!.citizenPhone,
+          customerName: state.activePickup!.customerName,
           weightCategory: state.activePickup!.weightCategory,
           preferredTimeSlot: state.activePickup!.preferredTimeSlot,
           createdAt: state.activePickup!.createdAt,
@@ -255,7 +262,8 @@ class PickupDispatchNotifier extends StateNotifier<PickupDispatchState> {
   /// Dismisses alert locally so it won't ring repeatedly
   void dismissAlert(String pickupId) {
     final dismissed = {...state.dismissedPickupIds, pickupId};
-    final remaining = state.nearbyPickups.where((p) => p.id != pickupId).toList();
+    final remaining =
+        state.nearbyPickups.where((p) => p.id != pickupId).toList();
     state = state.copyWith(
       nearbyPickups: remaining,
       dismissedPickupIds: dismissed,

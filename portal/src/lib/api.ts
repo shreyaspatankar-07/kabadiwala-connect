@@ -574,6 +574,8 @@ export interface CitizenPickupPayload {
   /** Public Supabase CDN URLs of citizen scrap photos (1 to 4 required). */
   photos: string[];
   phone: string;
+  /** Citizen full name shown to the collector on the pickup order card. */
+  customer_name?: string;
   otp?: string;
   weight_category?: string;
   preferred_time_slot?: string;
@@ -585,6 +587,7 @@ export interface CitizenPickupResponse {
   status: string;
   categories: string[];
   photo_urls: string[];
+  customer_name?: string | null;
   address_text?: string;
   weight_category?: string | null;
   preferred_time_slot?: string | null;

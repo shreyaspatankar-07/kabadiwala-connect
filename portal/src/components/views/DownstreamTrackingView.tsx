@@ -33,7 +33,7 @@ export function DownstreamTrackingView() {
         r.handoverRefNo === refNo ? { ...r, downstreamStatus: stageToApply as any } : r
       )
     );
-    setSuccessMsg(`Lot ${refNo} advanced to stage: ${stageToApply.toUpperCase()}`);
+    setSuccessMsg(`Lot ${refNo} ${t.stageAdvancedMsg} ${stageToApply.toUpperCase()}`);
     setTimeout(() => setSuccessMsg(null), 4000);
   };
 
@@ -42,7 +42,7 @@ export function DownstreamTrackingView() {
       <div>
         <h1 className="text-2xl font-extrabold text-white">{t.navDownstream}</h1>
         <p className="text-xs text-slate-400 mt-1">
-          Update processing lifecycle stages under EPR target tracking
+          {t.downstreamSubtitle}
         </p>
       </div>
 
@@ -76,7 +76,7 @@ export function DownstreamTrackingView() {
                     </span>
                   </div>
                   <p className="text-xs text-slate-400 mt-0.5">
-                    {rec.category} • {rec.measuredWeightKg} kg • Final Payout: ₹{rec.finalPrice}
+                    {rec.category} • {rec.measuredWeightKg} kg • {t.finalPayoutInline} ₹{rec.finalPrice}
                   </p>
                 </div>
 
@@ -106,7 +106,7 @@ export function DownstreamTrackingView() {
                     onClick={() => handleUpdateStage(rec.handoverRefNo)}
                     className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold px-3 py-2.5 rounded-xl transition shadow flex items-center space-x-1"
                   >
-                    <span>Update Status</span>
+                    <span>{t.btnUpdateStatusShort}</span>
                   </button>
                 </div>
               </div>
@@ -138,10 +138,10 @@ export function DownstreamTrackingView() {
                       </div>
                       <div className="min-w-0">
                         <p className="text-[10px] uppercase font-bold text-slate-400">
-                          Step {idx + 1}
+                          {t.stepLabel} {idx + 1}
                         </p>
                         <p className="text-xs font-extrabold truncate text-white">
-                          {st.label.split(". ")[1]}
+                          {st.label}
                         </p>
                       </div>
                     </div>

@@ -8,6 +8,7 @@ import {
   Upload,
   Clock,
   Phone,
+  User,
   ArrowRight,
   ShieldCheck,
   Recycle,
@@ -56,7 +57,7 @@ const DISTRICT_PRESETS = [
 
 export default function CitizenPickupPage() {
   const router = useRouter();
-  const { locale, setLocale } = useLanguage();
+  const { locale, setLocale, t } = useLanguage();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // 1. Scrap Photos State (1 to 4 photos)
@@ -75,6 +76,7 @@ export default function CitizenPickupPage() {
   const [geoWarning, setGeoWarning] = useState<string | null>(null);
 
   // 4. Contact Phone & Time Slot State
+  const [customerName, setCustomerName] = useState<string>("");
   const [phone, setPhone] = useState<string>("");
   const [timeSlot, setTimeSlot] = useState<string>("Immediate (Next 2 Hours)");
   const [otp] = useState<string>("123456");
@@ -186,6 +188,10 @@ export default function CitizenPickupPage() {
       setErrorMessage("Please enter your street address / landmark or wait for GPS detection.");
       return;
     }
+    if (!customerName.trim()) {
+      setErrorMessage("Please enter your full name so the collector knows who to meet.");
+      return;
+    }
 
     const formattedPhone = phone.replace(/[^0-9+]/g, "");
     if (formattedPhone.length < 10) {
@@ -214,6 +220,7 @@ export default function CitizenPickupPage() {
         categories: [],
         photos: uploadedUrls,
         phone: formattedPhone,
+        customer_name: customerName.trim(),
         otp: otp || "123456",
         weight_category: weightCategory,
         preferred_time_slot: timeSlot,
@@ -547,6 +554,25 @@ export default function CitizenPickupPage() {
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-medium text-slate-400 mb-1">
+                  {t.fullName}
+                </label>
+                <div className="relative">
+                  <User className="w-4 h-4 text-slate-500 absolute left-3 top-3" />
+                  <input
+                    type="text"
+                    value={customerName}
+                    onChange={(e) => setCustomerName(e.target.value)}
+                    placeholder={t.fullNamePlaceholder}
+                    maxLength={120}
+                    autoComplete="name"
+                    className="w-full pl-9 pr-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white placeholder-slate-500 text-sm focus:outline-none focus:border-emerald-500"
+                    required
+                  />
+                </div>
+              </div>
+
               <div>
                 <label className="block text-xs font-medium text-slate-400 mb-1">
                   Mobile Number (For Collector Arrival Call)

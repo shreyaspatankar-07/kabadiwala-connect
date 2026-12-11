@@ -190,7 +190,8 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
           )
           .subscribe();
     } catch (e) {
-      debugPrint('[MainNavigationShell] Realtime pickup subscription skipped: $e');
+      debugPrint(
+          '[MainNavigationShell] Realtime pickup subscription skipped: $e');
     }
   }
 
@@ -202,7 +203,8 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
         return;
       }
       if (!_isTestEnv) {
-        final loc = await const LocationService().getCurrentOrFallbackLocation();
+        final loc =
+            await const LocationService().getCurrentOrFallbackLocation();
         if (loc.source != 'pending' && loc.district.isNotEmpty && mounted) {
           setState(() => _operatingDistrict = loc.district);
         }
@@ -224,7 +226,8 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
       if (rows.isNotEmpty) {
         await (_db.update(_db.collectorProfile)
               ..where((p) => p.collectorId.equals(rows.first.collectorId)))
-            .write(CollectorProfileCompanion(preferredLanguage: Value(newLocale)));
+            .write(
+                CollectorProfileCompanion(preferredLanguage: Value(newLocale)));
       }
     } catch (_) {}
 
@@ -245,7 +248,8 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
       final query = _db.selectOnly(_db.syncQueueEntries)
         ..addColumns([count])
         ..where(_db.syncQueueEntries.status.equals('pending'));
-      final pending = (await query.map((row) => row.read(count)).getSingle()) ?? 0;
+      final pending =
+          (await query.map((row) => row.read(count)).getSingle()) ?? 0;
       if (mounted) {
         setState(() {
           _isOnline = hasConn;
@@ -291,7 +295,9 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
     final locale = _activeLocale;
     switch (_currentIndex) {
       case 0:
-        return locale == 'mr' ? 'माल जोडा' : (locale == 'hi' ? 'माल जोड़ें' : 'Add Lot');
+        return locale == 'mr'
+            ? 'माल जोडा'
+            : (locale == 'hi' ? 'माल जोड़ें' : 'Add Lot');
       case 1:
         return locale == 'mr'
             ? 'आजचे दर फलक'
@@ -330,28 +336,34 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
           return;
         }
 
-        final exitTitle =
-            isMr ? 'अ‍ॅपमधून बाहेर पडायचे आहे का?' : (isHi ? 'ऐप बंद करें?' : 'Exit App?');
+        final exitTitle = isMr
+            ? 'अ‍ॅपमधून बाहेर पडायचे आहे का?'
+            : (isHi ? 'ऐप बंद करें?' : 'Exit App?');
         final exitContent = isMr
             ? 'आपण कबाडीवाला कनेक्ट अ‍ॅपमधून बाहेर पडू इच्छिता?'
             : (isHi
                 ? 'क्या आप कबाडीवाला कनेक्ट से बाहर निकलना चाहते हैं?'
                 : 'Are you sure you want to exit Kabadiwala Connect?');
-        final cancelText = isMr ? 'नाही (रद्द करा)' : (isHi ? 'नहीं, चालू रखें' : 'Cancel');
-        final confirmText = isMr ? 'होय, बाहेर पडा' : (isHi ? 'हां, बाहर निकलें' : 'Exit');
+        final cancelText =
+            isMr ? 'नाही (रद्द करा)' : (isHi ? 'नहीं, चालू रखें' : 'Cancel');
+        final confirmText =
+            isMr ? 'होय, बाहेर पडा' : (isHi ? 'हां, बाहर निकलें' : 'Exit');
 
         final shouldExit = await showDialog<bool>(
           context: context,
           builder: (ctx) => AlertDialog(
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
             title: Row(
               children: [
-                const Icon(Icons.exit_to_app_rounded, color: AppTheme.dangerRed, size: 28),
+                const Icon(Icons.exit_to_app_rounded,
+                    color: AppTheme.dangerRed, size: 28),
                 const SizedBox(width: 8),
                 Flexible(
                   child: Text(
                     exitTitle,
-                    style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 18),
+                    style: const TextStyle(
+                        fontWeight: FontWeight.w900, fontSize: 18),
                   ),
                 ),
               ],
@@ -363,13 +375,16 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(ctx, false),
-                child: Text(cancelText, style: const TextStyle(fontWeight: FontWeight.bold)),
+                child: Text(cancelText,
+                    style: const TextStyle(fontWeight: FontWeight.bold)),
               ),
               ElevatedButton(
-                style: ElevatedButton.styleFrom(backgroundColor: AppTheme.dangerRed),
+                style: ElevatedButton.styleFrom(
+                    backgroundColor: AppTheme.dangerRed),
                 onPressed: () => Navigator.pop(ctx, true),
                 child: Text(confirmText,
-                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                    style: const TextStyle(
+                        color: Colors.white, fontWeight: FontWeight.bold)),
               ),
             ],
           ),
@@ -403,7 +418,8 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
                 decoration: BoxDecoration(
                   color: AppTheme.greenGoEarnLight,
                   borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: AppTheme.greenGoEarn.withValues(alpha: 0.4)),
+                  border: Border.all(
+                      color: AppTheme.greenGoEarn.withValues(alpha: 0.4)),
                 ),
                 child: Text(
                   locale == 'mr' ? 'मरा' : (locale == 'hi' ? 'हिं' : 'EN'),
@@ -420,7 +436,8 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
               tooltip: isMr
                   ? 'घरपोच पिकअप विनंत्या'
                   : (isHi ? 'घर से पिकअप' : 'Doorstep Pickups'),
-              icon: const Icon(Icons.two_wheeler_rounded, color: AppTheme.greenGoEarn, size: 24),
+              icon: const Icon(Icons.two_wheeler_rounded,
+                  color: AppTheme.greenGoEarn, size: 24),
               onPressed: () {
                 if (context.mounted) {
                   _checkDoorstepPickups(context, locale);
@@ -432,7 +449,8 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
               tooltip: isMr
                   ? 'गोपनीयता व सुरक्षा'
                   : (isHi ? 'गोपनीयता एवं सुरक्षा' : 'Privacy & Security'),
-              icon: const Icon(Icons.privacy_tip_outlined, color: AppTheme.greenGoEarn, size: 24),
+              icon: const Icon(Icons.privacy_tip_outlined,
+                  color: AppTheme.greenGoEarn, size: 24),
               onPressed: () {
                 Navigator.push(
                   context,
@@ -451,7 +469,9 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
               audioService: widget.audioService,
               tooltip: isMr
                   ? 'या स्क्रीनबद्दल माहिती ऐका'
-                  : (isHi ? 'इस स्क्रीन के बारे में सुनें' : 'Listen Screen Info'),
+                  : (isHi
+                      ? 'इस स्क्रीन के बारे में सुनें'
+                      : 'Listen Screen Info'),
             ),
             const SizedBox(width: 4),
           ],
@@ -461,7 +481,8 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
             children: [
               DemoBannerWidget(locale: locale),
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
                 child: SyncStatusBadge(
                   isOnline: _isOnline,
                   pendingCount: _pendingCount,
@@ -499,39 +520,46 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
         ),
         bottomNavigationBar: Container(
           decoration: const BoxDecoration(
-            border: Border(top: BorderSide(color: AppTheme.borderColor, width: 1.5)),
+            border: Border(
+                top: BorderSide(color: AppTheme.borderColor, width: 1.5)),
           ),
           child: BottomNavigationBar(
             currentIndex: _currentIndex,
             onTap: _onTabSelected,
             items: [
               BottomNavigationBarItem(
-                icon: const Icon(Icons.add_box_rounded, size: 28, key: Key('nav_add_lot')),
-                activeIcon: const Icon(Icons.add_box, size: 30, key: Key('nav_add_lot')),
+                icon: const Icon(Icons.add_box_rounded,
+                    size: 28, key: Key('nav_add_lot')),
+                activeIcon: const Icon(Icons.add_box,
+                    size: 30, key: Key('nav_add_lot')),
                 label: isMr ? 'माल जोडा' : (isHi ? 'माल जोड़ें' : 'Add Lot'),
               ),
               BottomNavigationBarItem(
                 icon: const Icon(Icons.currency_rupee_rounded,
                     size: 28, key: Key('nav_price_board')),
-                activeIcon:
-                    const Icon(Icons.monetization_on, size: 30, key: Key('nav_price_board')),
+                activeIcon: const Icon(Icons.monetization_on,
+                    size: 30, key: Key('nav_price_board')),
                 label: isMr ? 'दर फलक' : (isHi ? 'भाव सूची' : 'Price Board'),
               ),
               BottomNavigationBarItem(
                 icon: const Icon(Icons.account_balance_wallet_outlined,
                     size: 28, key: Key('nav_earnings')),
-                activeIcon:
-                    const Icon(Icons.account_balance_wallet, size: 30, key: Key('nav_earnings')),
+                activeIcon: const Icon(Icons.account_balance_wallet,
+                    size: 30, key: Key('nav_earnings')),
                 label: isMr ? 'कमाई' : (isHi ? 'कमाई' : 'Earnings'),
               ),
               BottomNavigationBarItem(
-                icon: const Icon(Icons.shield_outlined, size: 28, key: Key('nav_safety')),
-                activeIcon: const Icon(Icons.shield, size: 30, key: Key('nav_safety')),
+                icon: const Icon(Icons.shield_outlined,
+                    size: 28, key: Key('nav_safety')),
+                activeIcon:
+                    const Icon(Icons.shield, size: 30, key: Key('nav_safety')),
                 label: isMr ? 'सुरक्षा' : (isHi ? 'सुरक्षा' : 'Safety'),
               ),
               BottomNavigationBarItem(
-                icon: const Icon(Icons.person_outline_rounded, size: 28, key: Key('nav_profile')),
-                activeIcon: const Icon(Icons.person_rounded, size: 30, key: Key('nav_profile')),
+                icon: const Icon(Icons.person_outline_rounded,
+                    size: 28, key: Key('nav_profile')),
+                activeIcon: const Icon(Icons.person_rounded,
+                    size: 30, key: Key('nav_profile')),
                 label: isMr ? 'प्रोफाइल' : (isHi ? 'प्रोफ़ाइल' : 'Profile'),
               ),
             ],
@@ -595,7 +623,8 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
   // ---------------------------------------------------------------------------
   // Live Doorstep Citizen Pickup Dispatch via pickupDispatchProvider
   // ---------------------------------------------------------------------------
-  Future<void> _checkDoorstepPickups(BuildContext context, String locale) async {
+  Future<void> _checkDoorstepPickups(
+      BuildContext context, String locale) async {
     final notifier = _resolvePickupNotifier();
 
     final loc = await const LocationService().getCurrentOrFallbackLocation();
@@ -667,6 +696,7 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
                         estimatedDistanceKm: dialogPickup.estimatedDistanceKm,
                         assignedCollectorId: _activeCollectorId,
                         citizenPhone: dialogPickup.citizenPhone,
+                        customerName: dialogPickup.customerName,
                         weightCategory: dialogPickup.weightCategory,
                         preferredTimeSlot: dialogPickup.preferredTimeSlot,
                         createdAt: dialogPickup.createdAt,
@@ -679,7 +709,9 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
                 widget.audioService.speak(
                   locale == 'mr'
                       ? 'पिकअप नाकारले आहे.'
-                      : (locale == 'hi' ? 'पिकअप अस्वीकार किया गया।' : 'Pickup declined.'),
+                      : (locale == 'hi'
+                          ? 'पिकअप अस्वीकार किया गया।'
+                          : 'Pickup declined.'),
                   localeOverride: locale,
                 );
               },
@@ -695,12 +727,15 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
                         title: Text(
                           locale == 'mr'
                               ? 'घरपोच संकलन'
-                              : (locale == 'hi' ? 'डोरस्टेप कलेक्शन' : 'Doorstep Collection'),
+                              : (locale == 'hi'
+                                  ? 'डोरस्टेप कलेक्शन'
+                                  : 'Doorstep Collection'),
                         ),
                       ),
                       body: AddLotScreen(
                         audioService: widget.audioService,
-                        lotRepository: widget.lotRepository ?? LotRepository(_db),
+                        lotRepository:
+                            widget.lotRepository ?? LotRepository(_db),
                         priceRepository: _priceRepo,
                         collectorId: _activeCollectorId,
                         locale: locale,
@@ -713,7 +748,8 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
                             ? dialogPickup.photoUrls.first
                             : null,
                         onLotSaved: (tx) async {
-                          await notifier.completePickup(dialogPickup.id, lotId: tx.lotId);
+                          await notifier.completePickup(dialogPickup.id,
+                              lotId: tx.lotId);
                           if (context.mounted) {
                             Navigator.pop(context);
                           }

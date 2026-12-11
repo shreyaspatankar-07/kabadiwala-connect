@@ -47,7 +47,8 @@ class _PinSetupScreenState extends State<PinSetupScreen> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      widget.audioService.speakPrompt('enterPinPrompt', localeOverride: widget.locale);
+      widget.audioService
+          .speakPrompt('enterPinPrompt', localeOverride: widget.locale);
     });
   }
 
@@ -60,7 +61,8 @@ class _PinSetupScreenState extends State<PinSetupScreen> {
           if (_firstPin.length == 4) {
             // Move immediately to confirmation step (no complex forms)
             _currentStep = PinStep.confirmPin;
-            widget.audioService.speakPrompt('confirmPinPrompt', localeOverride: widget.locale);
+            widget.audioService
+                .speakPrompt('confirmPinPrompt', localeOverride: widget.locale);
           }
         }
       } else if (_currentStep == PinStep.confirmPin) {
@@ -92,7 +94,8 @@ class _PinSetupScreenState extends State<PinSetupScreen> {
           // Go back to initial entry
           _currentStep = PinStep.enterInitial;
           _firstPin = '';
-          widget.audioService.speakPrompt('enterPinPrompt', localeOverride: widget.locale);
+          widget.audioService
+              .speakPrompt('enterPinPrompt', localeOverride: widget.locale);
         }
       } else if (_currentStep == PinStep.phoneOptional) {
         if (_phoneNumber.isNotEmpty) {
@@ -105,15 +108,19 @@ class _PinSetupScreenState extends State<PinSetupScreen> {
   void _validatePins() {
     if (_firstPin == _confirmPin) {
       HapticService.heavyImpact();
-      widget.audioService.speakPrompt('pinSuccess', localeOverride: widget.locale);
+      widget.audioService
+          .speakPrompt('pinSuccess', localeOverride: widget.locale);
       _finishSetup();
     } else {
       HapticService.errorAlert();
-      widget.audioService.speakPrompt('pinMismatch', localeOverride: widget.locale);
+      widget.audioService
+          .speakPrompt('pinMismatch', localeOverride: widget.locale);
       setState(() {
         _errorMessage = widget.locale == 'mr'
             ? 'दोन्ही पिन जुळत नाहीत'
-            : (widget.locale == 'hi' ? 'पिन मेल नहीं खा रहे' : 'PINs do not match');
+            : (widget.locale == 'hi'
+                ? 'पिन मेल नहीं खा रहे'
+                : 'PINs do not match');
         _firstPin = '';
         _confirmPin = '';
         _currentStep = PinStep.enterInitial;
@@ -141,7 +148,9 @@ class _PinSetupScreenState extends State<PinSetupScreen> {
     // 2. Save heavy relational record to SQLite
     if (widget.db != null && _firstPin.isNotEmpty) {
       try {
-        await widget.db!.into(widget.db!.collectorProfile).insertOnConflictUpdate(
+        await widget.db!
+            .into(widget.db!.collectorProfile)
+            .insertOnConflictUpdate(
               CollectorProfileCompanion.insert(
                 collectorId: collectorId,
                 preferredLanguage: drift.Value(widget.locale),
@@ -152,6 +161,16 @@ class _PinSetupScreenState extends State<PinSetupScreen> {
             );
       } catch (e) {
         debugPrint('[PinSetup] Error saving collector profile: $e');
+      }
+    }
+
+    // 3. Persist the optional phone number so Forgot-PIN OTP verification has
+    //    a registered number to validate against.
+    if (_phoneNumber.length == 10) {
+      try {
+        await SessionService.savePhone(_phoneNumber);
+      } catch (e) {
+        debugPrint('[PinSetup] Error saving phone: $e');
       }
     }
 
@@ -203,23 +222,27 @@ class _PinSetupScreenState extends State<PinSetupScreen> {
 
     if (_currentStep == PinStep.enterInitial) {
       promptKey = 'enterPinPrompt';
-      titleText =
-          isMr ? '४ अंकी पिन टाका' : (isHi ? '४ अंकों का पिन दर्ज करें' : 'Enter 4-Digit PIN');
+      titleText = isMr
+          ? '४ अंकी पिन टाका'
+          : (isHi ? '४ अंकों का पिन दर्ज करें' : 'Enter 4-Digit PIN');
       subtitleText = isMr
           ? 'अ‍ॅप सुरक्षित ठेवण्यासाठी'
           : (isHi ? 'ऐप सुरक्षित रखने के लिए' : 'To keep your account secure');
     } else if (_currentStep == PinStep.confirmPin) {
       promptKey = 'confirmPinPrompt';
-      titleText =
-          isMr ? 'तोच पिन पुन्हा टाका' : (isHi ? 'वही पिन दोबारा दर्ज करें' : 'Confirm your PIN');
-      subtitleText = isMr ? 'खात्री करा' : (isHi ? 'पुष्टि करें' : 'Verify matching PIN');
+      titleText = isMr
+          ? 'तोच पिन पुन्हा टाका'
+          : (isHi ? 'वही पिन दोबारा दर्ज करें' : 'Confirm your PIN');
+      subtitleText =
+          isMr ? 'खात्री करा' : (isHi ? 'पुष्टि करें' : 'Verify matching PIN');
     } else {
       promptKey = 'pinSuccess';
       titleText = isMr
           ? 'मोबाईल नंबर (ऐच्छिक)'
           : (isHi ? 'मोबाइल नंबर (वैकल्पिक)' : 'Mobile Number (Optional)');
-      subtitleText =
-          isMr ? 'नाही टाकला तरी चालेल' : (isHi ? 'छोड़ भी सकते हैं' : 'Can skip this step');
+      subtitleText = isMr
+          ? 'नाही टाकला तरी चालेल'
+          : (isHi ? 'छोड़ भी सकते हैं' : 'Can skip this step');
     }
 
     return Scaffold(
@@ -232,7 +255,9 @@ class _PinSetupScreenState extends State<PinSetupScreen> {
           SpeakerButton(
             promptKey: promptKey,
             audioService: widget.audioService,
-            tooltip: isMr ? 'सूचना ऐका' : (isHi ? 'सूचना सुनें' : 'Listen Instructions'),
+            tooltip: isMr
+                ? 'सूचना ऐका'
+                : (isHi ? 'सूचना सुनें' : 'Listen Instructions'),
           ),
           const SizedBox(width: 12),
         ],
@@ -273,7 +298,8 @@ class _PinSetupScreenState extends State<PinSetupScreen> {
                 _buildPinDots(_confirmPin)
               else
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
                   decoration: BoxDecoration(
                     color: AppTheme.surfaceLight,
                     borderRadius: BorderRadius.circular(16),
@@ -283,13 +309,17 @@ class _PinSetupScreenState extends State<PinSetupScreen> {
                     _phoneNumber.isEmpty
                         ? (isMr
                             ? '१० अंकी मोबाईल नंबर'
-                            : (isHi ? '१० अंकों का मोबाइल नंबर' : '10-Digit Mobile Number'))
+                            : (isHi
+                                ? '१० अंकों का मोबाइल नंबर'
+                                : '10-Digit Mobile Number'))
                         : _phoneNumber,
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: 26,
                       fontWeight: FontWeight.w800,
-                      color: _phoneNumber.isEmpty ? AppTheme.textMuted : AppTheme.textHighContrast,
+                      color: _phoneNumber.isEmpty
+                          ? AppTheme.textMuted
+                          : AppTheme.textHighContrast,
                       letterSpacing: 2,
                     ),
                   ),
@@ -298,7 +328,8 @@ class _PinSetupScreenState extends State<PinSetupScreen> {
               if (_errorMessage != null) ...[
                 const SizedBox(height: 14),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                   decoration: BoxDecoration(
                     color: AppTheme.dangerRedLight,
                     borderRadius: BorderRadius.circular(12),
@@ -325,7 +356,9 @@ class _PinSetupScreenState extends State<PinSetupScreen> {
                       child: OutlinedButton(
                         onPressed: _finishSetup,
                         child: Text(
-                          isMr ? 'सोडून द्या (Skip)' : (isHi ? 'छोड़ें (Skip)' : 'Skip Step'),
+                          isMr
+                              ? 'सोडून द्या (Skip)'
+                              : (isHi ? 'छोड़ें (Skip)' : 'Skip Step'),
                         ),
                       ),
                     ),
@@ -354,12 +387,14 @@ class _PinSetupScreenState extends State<PinSetupScreen> {
                 onSubmitPressed: () {
                   if (_currentStep == PinStep.phoneOptional) {
                     _finishSetup();
-                  } else if (_currentStep == PinStep.confirmPin && _confirmPin.length == 4) {
+                  } else if (_currentStep == PinStep.confirmPin &&
+                      _confirmPin.length == 4) {
                     _validatePins();
                   }
                 },
                 showSubmit: _currentStep == PinStep.phoneOptional ||
-                    (_currentStep == PinStep.confirmPin && _confirmPin.length == 4),
+                    (_currentStep == PinStep.confirmPin &&
+                        _confirmPin.length == 4),
               ),
               const SizedBox(height: 12),
             ],

@@ -61,7 +61,7 @@ export function MatchedLotsInboxView() {
       [targetLot.id]: { status: "accepted" },
     }));
     await updateLotStatusApi(primaryId, "accepted");
-    setActionSuccessMessage(`Lot ${targetLot.lotId} accepted! Handover code generated for collector.`);
+    setActionSuccessMessage(`Lot ${targetLot.lotId} ${t.lotAcceptedMsg}`);
     setTimeout(() => setActionSuccessMessage(null), 4000);
   };
 
@@ -73,7 +73,7 @@ export function MatchedLotsInboxView() {
       [targetLot.id]: { status: "declined" },
     }));
     await updateLotStatusApi(primaryId, "cancelled");
-    setActionSuccessMessage(`Lot ${targetLot.lotId} declined.`);
+    setActionSuccessMessage(`Lot ${targetLot.lotId} ${t.lotDeclinedMsg}`);
     setTimeout(() => setActionSuccessMessage(null), 4000);
   };
 
@@ -93,7 +93,7 @@ export function MatchedLotsInboxView() {
     }));
     await updateLotStatusApi(counterModalLot.lotId || counterModalLot.id, "matched", newPrice);
     setActionSuccessMessage(
-      `Counter-offer of ₹${rate}/kg sent to collector for Lot ${counterModalLot.lotId}`
+      `${t.counterOfferSentMsg} ${counterModalLot.lotId}`
     );
     setCounterModalLot(null);
     setTimeout(() => setActionSuccessMessage(null), 4000);
@@ -109,22 +109,22 @@ export function MatchedLotsInboxView() {
             {isConnected ? (
               <span className="flex items-center gap-1.5 px-2.5 py-1 bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 rounded-full text-xs font-semibold animate-pulse">
                 <Radio className="w-3.5 h-3.5 text-emerald-400" />
-                Live · WebSocket
+                {t.liveWebsocket}
               </span>
             ) : connectionStatus === "polling" ? (
               <span className="flex items-center gap-1.5 px-2.5 py-1 bg-amber-500/10 border border-amber-500/30 text-amber-400 rounded-full text-xs font-semibold">
                 <Radio className="w-3.5 h-3.5 text-amber-400" />
-                Polling (reconnecting…)
+                {t.pollingReconnecting}
               </span>
             ) : (
               <span className="flex items-center gap-1.5 px-2.5 py-1 bg-slate-700/40 border border-slate-600/30 text-slate-400 rounded-full text-xs font-semibold">
                 <Radio className="w-3.5 h-3.5" />
-                Connecting…
+                {t.connecting}
               </span>
             )}
           </div>
           <p className="text-xs text-slate-400 mt-1">
-            Incoming matched e-waste lots from nearby informal collectors • Updated {lastUpdatedTime}
+            {t.inboxSubtitle} • {t.updatedAt} {lastUpdatedTime}
           </p>
         </div>
         <div className="flex items-center space-x-3">
@@ -134,10 +134,10 @@ export function MatchedLotsInboxView() {
             className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-lg text-xs font-bold transition shadow-sm"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? "animate-spin text-emerald-400" : ""}`} />
-            Refresh Feed
+            {t.refreshFeed}
           </button>
           <span className="px-3 py-1.5 bg-emerald-950 text-emerald-300 border border-emerald-800 rounded-lg text-xs font-bold">
-            {displayLots.filter((l) => l.status === "matched").length} Pending Actions
+            {displayLots.filter((l) => l.status === "matched").length} {t.pendingActions}
           </span>
         </div>
       </div>
@@ -203,21 +203,21 @@ export function MatchedLotsInboxView() {
                 <div className="p-5 space-y-4">
                   <div className="grid grid-cols-3 gap-2 text-center bg-slate-800/80 rounded-xl p-3 border border-slate-700/80">
                     <div>
-                      <span className="text-[10px] text-slate-400 font-bold block">WEIGHT</span>
+                      <span className="text-[10px] text-slate-400 font-bold block">{t.metricWeight}</span>
                       <span className="text-base font-black text-white flex items-center justify-center gap-0.5">
                         <Scale className="w-3.5 h-3.5 text-emerald-400" />
                         {lot.weightKg} kg
                       </span>
                     </div>
                     <div>
-                      <span className="text-[10px] text-slate-400 font-bold block">DISTANCE</span>
+                      <span className="text-[10px] text-slate-400 font-bold block">{t.metricDistance}</span>
                       <span className="text-base font-black text-white flex items-center justify-center gap-0.5">
                         <MapPin className="w-3.5 h-3.5 text-blue-400" />
                         {lot.distanceKm} km
                       </span>
                     </div>
                     <div>
-                      <span className="text-[10px] text-slate-400 font-bold block">RATE</span>
+                      <span className="text-[10px] text-slate-400 font-bold block">{t.metricRate}</span>
                       <span className="text-base font-black text-emerald-400">
                         ₹{ratePerKg}/kg
                       </span>
@@ -227,7 +227,7 @@ export function MatchedLotsInboxView() {
                   {/* Financial Total */}
                   <div className="flex justify-between items-center px-1">
                     <div>
-                      <span className="text-xs text-slate-400 block">Total Est. Value</span>
+                      <span className="text-xs text-slate-400 block">{t.totalEstValue}</span>
                       <span className="text-2xl font-extrabold text-emerald-400 flex items-center">
                         <IndianRupee className="w-5 h-5" />
                         {lot.quotedPrice.toLocaleString()}
@@ -236,7 +236,7 @@ export function MatchedLotsInboxView() {
                     {lot.pickupRequested && (
                       <span className="flex items-center space-x-1 text-xs font-bold text-blue-300 bg-blue-950/90 px-2.5 py-1 rounded-lg border border-blue-800">
                         <Truck className="w-3.5 h-3.5" />
-                        <span>Pickup</span>
+                        <span>{t.badgePickup}</span>
                       </span>
                     )}
                   </div>
@@ -261,7 +261,7 @@ export function MatchedLotsInboxView() {
                       className="bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-500/40 font-bold py-2 px-2 rounded-xl text-xs flex items-center justify-center space-x-1 transition"
                     >
                       <MessageSquare className="w-3.5 h-3.5" />
-                      <span>Counter</span>
+                      <span>{t.btnCounterShort}</span>
                     </button>
                     <button
                       onClick={() => handleDecline(lot)}
@@ -269,17 +269,17 @@ export function MatchedLotsInboxView() {
                       className="bg-slate-800 hover:bg-red-950 hover:text-red-300 text-slate-400 font-bold py-2 px-2 rounded-xl text-xs flex items-center justify-center space-x-1 transition"
                     >
                       <XCircle className="w-3.5 h-3.5" />
-                      <span>Decline</span>
+                      <span>{t.btnDecline}</span>
                     </button>
                   </div>
                 ) : lot.status === "declined" ? (
                   <div className="text-center py-2 bg-red-950/40 border border-red-800/40 rounded-xl text-xs font-bold text-red-400 flex items-center justify-center gap-1.5">
                     <XCircle className="w-3.5 h-3.5 text-red-400" />
-                    <span>Declined (Removed from Queue)</span>
+                    <span>{t.declinedRemoved}</span>
                   </div>
                 ) : (
                   <div className="text-center py-2 bg-slate-800/60 rounded-xl text-xs font-semibold text-slate-400">
-                    Handover code:{" "}
+                    {t.handoverCodeLabel}{" "}
                     <span className="font-mono text-emerald-400 font-bold">
                       {lot.handoverRefNo || "H6-GEN2"}
                     </span>
@@ -296,14 +296,14 @@ export function MatchedLotsInboxView() {
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-slate-900 border border-slate-700 rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl">
             <h3 className="text-lg font-extrabold text-white">
-              Propose Counter-Offer: {counterModalLot.lotId}
+              {t.proposeCounterHeading}: {counterModalLot.lotId}
             </h3>
             <p className="text-xs text-slate-400">
-              Collector estimated ₹{(counterModalLot.quotedPrice / counterModalLot.weightKg).toFixed(0)}/kg for {counterModalLot.weightKg} kg {counterModalLot.category}.
+              {t.collectorEstimatePrefix} ₹{(counterModalLot.quotedPrice / counterModalLot.weightKg).toFixed(0)}/kg {t.collectorEstimateSuffix} {counterModalLot.weightKg} kg {counterModalLot.category}.
             </p>
             <div className="space-y-2">
               <label className="text-xs font-bold text-slate-300">
-                New Offered Rate (₹ / kg)
+                {t.newOfferedRateLabel}
               </label>
               <div className="relative">
                 <IndianRupee className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
@@ -317,7 +317,7 @@ export function MatchedLotsInboxView() {
             </div>
             <div className="bg-slate-800/80 p-3 rounded-xl text-xs space-y-1">
               <div className="flex justify-between text-slate-400">
-                <span>Total New Payout:</span>
+                <span>{t.totalNewPayout}</span>
                 <span className="font-extrabold text-emerald-400">
                   ₹{((parseFloat(counterRate) || 0) * counterModalLot.weightKg).toLocaleString()}
                 </span>
@@ -328,14 +328,14 @@ export function MatchedLotsInboxView() {
                 onClick={() => setCounterModalLot(null)}
                 className="px-4 py-2 rounded-xl text-xs font-bold text-slate-300 hover:bg-slate-800"
               >
-                Cancel
+                {t.btnCancel}
               </button>
               <button
                 onClick={submitCounterOffer}
                 data-testid="submit-counter-offer"
                 className="px-5 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white shadow"
               >
-                Send Counter-Offer
+                {t.btnSendCounterOffer}
               </button>
             </div>
           </div>

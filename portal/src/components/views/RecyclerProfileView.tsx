@@ -141,7 +141,7 @@ export function RecyclerProfileView() {
 
     if (results.some((ok) => !ok)) {
       setSaveError(
-        "Failed to persist one or more rates to the backend. Please verify your recycler login session."
+        t.saveRatesFailed
       );
       return;
     }
@@ -157,7 +157,7 @@ export function RecyclerProfileView() {
         <div>
           <h1 className="text-2xl font-extrabold text-white">{t.navProfile}</h1>
           <p className="text-xs text-slate-400 mt-1">
-            Manage your EPR authorization documents, accepted materials, service districts, and live rate card
+            {t.profileSubtitle}
           </p>
         </div>
         <button
@@ -167,7 +167,7 @@ export function RecyclerProfileView() {
           className="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-extrabold px-6 py-2.5 rounded-xl shadow-lg shadow-emerald-900/40 text-xs flex items-center space-x-2 transition"
         >
           {isSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-          <span>{isSaving ? "Saving..." : "Save Changes"}</span>
+          <span>{isSaving ? t.btnSaving : t.btnSaveChanges}</span>
         </button>
       </div>
 
@@ -181,7 +181,7 @@ export function RecyclerProfileView() {
       {saveSuccess && (
         <div className="bg-emerald-950/90 border border-emerald-600 text-emerald-200 px-4 py-3 rounded-xl flex items-center space-x-2 text-sm font-semibold">
           <CheckCircle2 className="w-5 h-5 text-emerald-400" />
-          <span>Profile, Service Area, and Rate Card saved to database and synced live!</span>
+          <span>{t.profileSavedMsg}</span>
         </div>
       )}
 
@@ -189,11 +189,11 @@ export function RecyclerProfileView() {
       <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl space-y-4">
         <h3 className="text-base font-extrabold text-white flex items-center space-x-2">
           <FileCheck className="w-5 h-5 text-emerald-400" />
-          <span>EPR Authorization Compliance Document</span>
+          <span>{t.eprAuthDocHeading}</span>
         </h3>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
           <div>
-            <label className="text-slate-400 block font-bold mb-1">Authorization Number</label>
+            <label className="text-slate-400 block font-bold mb-1">{t.authorizationNumber}</label>
             <input
               type="text"
               readOnly
@@ -202,11 +202,11 @@ export function RecyclerProfileView() {
             />
           </div>
           <div>
-            <label className="text-slate-400 block font-bold mb-1">Upload Renewal / Proof Document</label>
+            <label className="text-slate-400 block font-bold mb-1">{t.uploadRenewalDoc}</label>
             <div className="flex items-center space-x-2">
               <label className="cursor-pointer bg-slate-800 hover:bg-slate-750 border border-slate-700 text-slate-200 px-4 py-2 rounded-xl flex items-center space-x-2 transition">
                 <Upload className="w-4 h-4 text-emerald-400" />
-                <span>Upload PDF</span>
+                <span>{t.btnUploadPdf}</span>
                 <input
                   type="file"
                   accept=".pdf,.png,.jpg"
@@ -231,7 +231,7 @@ export function RecyclerProfileView() {
         <h3 className="text-base font-extrabold text-white flex items-center justify-between">
           <span>{t.materialsAccepted}</span>
           <span className="text-xs text-slate-400">
-            {profile.materialsAccepted.length} of {ALL_CATEGORIES.length} Selected
+            {profile.materialsAccepted.length} / {ALL_CATEGORIES.length} {t.selectedCountSuffix}
           </span>
         </h3>
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">

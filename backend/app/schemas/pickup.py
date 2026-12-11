@@ -45,6 +45,12 @@ class PickupCreateSchema(BaseModel):
         max_length=20,
         description="Citizen mobile number",
     )
+    customer_name: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("customer_name", "customerName", "full_name", "fullName"),
+        max_length=120,
+        description="Citizen full name shown to the collector on the pickup order card",
+    )
     otp: str = Field(
         default="123456",
         description="Single-use SMS OTP verification code",
@@ -73,6 +79,7 @@ class PickupResponseSchema(BaseModel):
     status: str
     categories: list[str]
     photo_urls: list[str]
+    customer_name: str | None = None
     address_text: str | None = None
     weight_category: str | None = None
     preferred_time_slot: str | None = None

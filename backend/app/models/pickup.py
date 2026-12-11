@@ -35,6 +35,7 @@ class PickupRequest(Base):
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     public_code: Mapped[str] = mapped_column(String(32), unique=True, index=True, nullable=False)
     citizen_phone: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    customer_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
     location = mapped_column(Geometry(geometry_type="POINT", srid=4326), nullable=False)
     address_text: Mapped[str | None] = mapped_column(Text, nullable=True)
     photo_urls: Mapped[list[str]] = mapped_column(JSONCompatible, default=list, nullable=False)
@@ -47,9 +48,7 @@ class PickupRequest(Base):
         nullable=False,
         index=True,
     )
-    assigned_collector_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("users.id"), nullable=True, index=True
-    )
+    assigned_collector_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"), nullable=True, index=True)
     assigned_collector: Mapped[User | None] = relationship("User", foreign_keys=[assigned_collector_id])
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(UTC), nullable=False
@@ -61,6 +60,4 @@ class PickupRequest(Base):
         nullable=False,
     )
 
-    __table_args__ = (
-        Index("idx_pickup_requests_location", location, postgresql_using="gist"),
-    )
+    __table_args__ = (Index("idx_pickup_requests_location", location, postgresql_using="gist"),)

@@ -24,7 +24,7 @@ export function Navbar() {
                 {t.brandName}
               </span>
               <span className="text-xs px-2 py-0.5 rounded-full bg-emerald-950 text-emerald-300 border border-emerald-700/60 font-medium">
-                EPR Portal
+                {t.eprPortalBadge}
               </span>
             </div>
             <p className="text-xs text-slate-400 hidden sm:block">
@@ -73,7 +73,7 @@ export function Navbar() {
               data-testid="btn-nav-login"
               className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-extrabold transition shadow shadow-emerald-950"
             >
-              Login
+              {t.btnLogin}
             </button>
           )}
         </div>

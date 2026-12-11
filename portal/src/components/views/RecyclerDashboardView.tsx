@@ -45,21 +45,21 @@ export function RecyclerDashboardView() {
                 {mockRecyclerProfile.authorizationNumber}
               </span>
               <span className="text-xs text-slate-400">
-                Valid till: {mockRecyclerProfile.authorizationValidTill}
+                {t.validTill} {mockRecyclerProfile.authorizationValidTill}
               </span>
             </div>
             <h1 className="text-2xl font-black mt-1 text-white">
               {mockRecyclerProfile.name}
             </h1>
             <p className="text-xs text-emerald-300/80 mt-1">
-              Authorized E-Waste Dismantler & Recycler • CPCB/MPCB Verified
+              {t.recyclerAuthTagline}
             </p>
           </div>
           <div className="flex items-center space-x-2 bg-emerald-950/80 px-4 py-2 rounded-xl border border-emerald-700/60">
             <CheckCircle2 className="w-5 h-5 text-emerald-400" />
             <div>
-              <p className="text-[10px] uppercase font-bold text-emerald-400">EPR Status</p>
-              <p className="text-sm font-extrabold text-white">100% Compliant</p>
+              <p className="text-[10px] uppercase font-bold text-emerald-400">{t.eprStatus}</p>
+              <p className="text-sm font-extrabold text-white">{t.eprCompliant}</p>
             </div>
           </div>
         </div>
@@ -80,11 +80,11 @@ export function RecyclerDashboardView() {
           <div className="mt-4">
             <h3 className="text-3xl font-black text-white">
               {(metrics.totalVolumeMonthKg / 1000).toFixed(1)}{" "}
-              <span className="text-lg font-bold text-emerald-400">MT</span>
+              <span className="text-lg font-bold text-emerald-400">{t.unitMt}</span>
             </h3>
             <p className="text-xs text-slate-400 mt-1 flex items-center">
               <TrendingUp className="w-3.5 h-3.5 text-emerald-400 mr-1" />
-              <span>{metrics.totalVolumeMonthKg.toLocaleString()} kg collected</span>
+              <span>{metrics.totalVolumeMonthKg.toLocaleString()} {t.kgCollected}</span>
             </p>
           </div>
         </div>
@@ -102,10 +102,10 @@ export function RecyclerDashboardView() {
           <div className="mt-4">
             <h3 className="text-3xl font-black text-white">
               ₹{(metrics.totalSpendMonth / 100000).toFixed(2)}{" "}
-              <span className="text-lg font-bold text-emerald-400">Lakh</span>
+              <span className="text-lg font-bold text-emerald-400">{t.unitLakh}</span>
             </h3>
             <p className="text-xs text-slate-400 mt-1">
-              Direct cash & digital payout to collectors
+              {t.payoutSubtitle}
             </p>
           </div>
         </div>
@@ -123,10 +123,10 @@ export function RecyclerDashboardView() {
           <div className="mt-4">
             <h3 className="text-3xl font-black text-amber-400">
               {metrics.pendingPaymentsCount}{" "}
-              <span className="text-sm font-semibold text-slate-400">Lots</span>
+              <span className="text-sm font-semibold text-slate-400">{t.unitLots}</span>
             </h3>
             <p className="text-xs text-amber-400/80 mt-1">
-              Pending cash receipt confirmation
+              {t.pendingCashSubtitle}
             </p>
           </div>
         </div>
@@ -144,10 +144,10 @@ export function RecyclerDashboardView() {
           <div className="mt-4">
             <h3 className="text-3xl font-black text-blue-400">
               {metrics.activeMatchesCount}{" "}
-              <span className="text-sm font-semibold text-slate-400">Available</span>
+              <span className="text-sm font-semibold text-slate-400">{t.unitAvailable}</span>
             </h3>
             <p className="text-xs text-blue-400/80 mt-1">
-              Nearby lots awaiting acceptance
+              {t.nearbyLotsSubtitle}
             </p>
           </div>
         </div>
@@ -158,9 +158,9 @@ export function RecyclerDashboardView() {
         {/* Category Volume Breakdown */}
         <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl">
           <h3 className="text-base font-extrabold text-white mb-4 flex items-center justify-between">
-            <span>Material Intake by Category (kg)</span>
+            <span>{t.intakeByCategoryHeading}</span>
             <span className="text-xs font-semibold text-emerald-400 bg-emerald-950/80 px-2 py-1 rounded-lg border border-emerald-800/60">
-              Monthly Intake
+              {t.monthlyIntakeBadge}
             </span>
           </h3>
           <div className="space-y-3">
@@ -188,8 +188,8 @@ export function RecyclerDashboardView() {
         {/* Offered Category Rates Card */}
         <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl">
           <h3 className="text-base font-extrabold text-white mb-4 flex items-center justify-between">
-            <span>Current Offered Rates (₹/kg)</span>
-            <span className="text-xs text-emerald-400">Live Synced Rate Card</span>
+            <span>{t.currentOfferedRatesHeading}</span>
+            <span className="text-xs text-emerald-400">{t.liveSyncedRateCard}</span>
           </h3>
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
             {(liveRates.length > 0
@@ -208,7 +208,7 @@ export function RecyclerDashboardView() {
               >
                 <p className="text-[11px] font-bold text-slate-400 truncate">{cat}</p>
                 <p className="text-lg font-black text-emerald-400 mt-1">₹{rate}</p>
-                <p className="text-[10px] text-slate-500">per kg</p>
+                <p className="text-[10px] text-slate-500">{t.unitPerKg}</p>
               </div>
             ))}
           </div>

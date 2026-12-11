@@ -11,8 +11,8 @@ import '../../core/theme/app_theme.dart';
 import '../../data/local_database.dart';
 import '../widgets/big_keypad.dart';
 import '../widgets/speaker_button.dart';
+import 'forgot_pin_otp_screen.dart';
 import 'main_navigation_shell.dart';
-import 'pin_setup_screen.dart';
 
 /// Returning User PIN Login Screen:
 /// - Fast 4-digit PIN unlock for informal collectors
@@ -197,10 +197,12 @@ class _PinLoginScreenState extends State<PinLoginScreen> {
     }
   }
 
+  /// Forgot PIN: the collector must first verify ownership of the registered
+  /// phone number via OTP; only then can a new PIN be entered.
   void _resetPin() {
     Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) => PinSetupScreen(
+        builder: (_) => ForgotPinOtpScreen(
           db: widget.db,
           audioService: widget.audioService,
           locale: _currentLocale,
@@ -214,11 +216,15 @@ class _PinLoginScreenState extends State<PinLoginScreen> {
     final isMr = _currentLocale == 'mr';
     final isHi = _currentLocale == 'hi';
 
-    final title = isMr ? 'कबाडीवाला कनेक्ट' : (isHi ? 'कबाडीवाला कनेक्ट' : 'Kabadiwala Connect');
-    final enterPinText =
-        isMr ? 'आपला ४-अंकी पिन टाका' : (isHi ? 'अपना ४-अंकीय पिन दर्ज करें' : 'Enter 4-Digit PIN');
-    final collectorBadgeText =
-        isMr ? 'नोंदणीकृत कबाडीवाला' : (isHi ? 'पंजीकृत कबाड़ीवाला' : 'Registered Collector');
+    final title = isMr
+        ? 'कबाडीवाला कनेक्ट'
+        : (isHi ? 'कबाडीवाला कनेक्ट' : 'Kabadiwala Connect');
+    final enterPinText = isMr
+        ? 'आपला ४-अंकी पिन टाका'
+        : (isHi ? 'अपना ४-अंकीय पिन दर्ज करें' : 'Enter 4-Digit PIN');
+    final collectorBadgeText = isMr
+        ? 'नोंदणीकृत कबाडीवाला'
+        : (isHi ? 'पंजीकृत कबाड़ीवाला' : 'Registered Collector');
     final resetPinText = isMr
         ? 'पिन विसरलात का? नवीन पिन बनवा'
         : (isHi ? 'पिन भूल गए? नया पिन बनाएं' : 'Forgot PIN? Reset PIN');
@@ -245,7 +251,9 @@ class _PinLoginScreenState extends State<PinLoginScreen> {
           SpeakerButton(
             promptKey: 'enterPinPrompt',
             audioService: widget.audioService,
-            tooltip: isMr ? 'सूचना ऐका' : (isHi ? 'सूचना सुनें' : 'Listen Instructions'),
+            tooltip: isMr
+                ? 'सूचना ऐका'
+                : (isHi ? 'सूचना सुनें' : 'Listen Instructions'),
           ),
           const SizedBox(width: 12),
         ],
@@ -255,16 +263,19 @@ class _PinLoginScreenState extends State<PinLoginScreen> {
           children: [
             Expanded(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 16.0),
+                padding: const EdgeInsets.symmetric(
+                    horizontal: 24.0, vertical: 16.0),
                 child: Column(
                   children: [
                     // Collector ID Badge (Data minimization)
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 16, vertical: 8),
                       decoration: BoxDecoration(
                         color: AppTheme.greenGoEarnLight,
                         borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: AppTheme.greenGoEarn.withValues(alpha: 0.4)),
+                        border: Border.all(
+                            color: AppTheme.greenGoEarn.withValues(alpha: 0.4)),
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
@@ -292,7 +303,8 @@ class _PinLoginScreenState extends State<PinLoginScreen> {
                       decoration: BoxDecoration(
                         color: AppTheme.greenGoEarnLight,
                         shape: BoxShape.circle,
-                        border: Border.all(color: AppTheme.greenGoEarn, width: 2),
+                        border:
+                            Border.all(color: AppTheme.greenGoEarn, width: 2),
                       ),
                       child: const Icon(
                         Icons.lock_outline_rounded,
@@ -323,11 +335,15 @@ class _PinLoginScreenState extends State<PinLoginScreen> {
                           height: 22,
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
-                            color: isFilled ? AppTheme.greenGoEarn : Colors.transparent,
+                            color: isFilled
+                                ? AppTheme.greenGoEarn
+                                : Colors.transparent,
                             border: Border.all(
                               color: _errorMessage != null
                                   ? AppTheme.dangerRed
-                                  : (isFilled ? AppTheme.greenGoEarn : Colors.grey.shade400),
+                                  : (isFilled
+                                      ? AppTheme.greenGoEarn
+                                      : Colors.grey.shade400),
                               width: 2.5,
                             ),
                           ),

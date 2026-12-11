@@ -179,7 +179,7 @@ export function HandoverConfirmationView() {
     } catch (err: any) {
       setIsLookingUp(false);
       setConfirmError(
-        err?.message || "Failed to confirm handover on server. Check permissions and try again."
+        err?.message || t.confirmHandoverFailed
       );
       return;
     }
@@ -220,7 +220,7 @@ export function HandoverConfirmationView() {
 
     const refNo = lookupResult.handover_ref_no;
     setConfirmSuccess(
-      `Handover ${refNo} confirmed! EPR record committed and ledger updated. Collector will be notified.`
+      `Handover ${refNo} ${t.handoverConfirmedMsg}`
     );
     setTimeout(() => setConfirmSuccess(null), 6000);
     setHandoverCode("");
@@ -241,7 +241,7 @@ export function HandoverConfirmationView() {
       <div>
         <h1 className="text-2xl font-extrabold text-white">{t.navHandover}</h1>
         <p className="text-xs text-slate-400 mt-1">
-          Enter the collector&apos;s 6-character code to auto-fetch lot details, verify weight, and generate immutable EPR proof
+          {t.handoverSubtitle}
         </p>
       </div>
 
@@ -278,7 +278,7 @@ export function HandoverConfirmationView() {
                     maxLength={10}
                     value={handoverCode}
                     onChange={(e) => setHandoverCode(e.target.value.toUpperCase())}
-                    placeholder="e.g. W7DC8J"
+                    placeholder={t.handoverCodePlaceholder}
                     data-testid="input-handover-code"
                     className="w-full bg-slate-800 border border-slate-700 rounded-xl pl-10 pr-4 py-2.5 text-white font-mono font-bold tracking-widest uppercase focus:outline-none focus:border-emerald-500"
                   />
@@ -293,7 +293,7 @@ export function HandoverConfirmationView() {
                   onClick={handleManualLookup}
                 >
                   <Search className="w-4 h-4 text-emerald-400" />
-                  <span className="hidden sm:inline">Lookup</span>
+                  <span className="hidden sm:inline">{t.btnLookup}</span>
                 </button>
                 <button
                   type="button"
@@ -304,7 +304,7 @@ export function HandoverConfirmationView() {
                   }}
                 >
                   <Upload className="w-4 h-4 text-emerald-400" />
-                  <span className="hidden sm:inline">QR Scan</span>
+                  <span className="hidden sm:inline">{t.btnQrScan}</span>
                 </button>
               </div>
             </div>
@@ -313,7 +313,7 @@ export function HandoverConfirmationView() {
             {isLookingUp && (
               <div className="bg-blue-950/60 border border-blue-700/50 rounded-xl p-3 text-blue-300 text-xs flex items-center gap-2">
                 <Loader2 className="w-4 h-4 animate-spin" />
-                <span>Searching for handover record...</span>
+                <span>{t.searchingHandover}</span>
               </div>
             )}
 
@@ -328,8 +328,8 @@ export function HandoverConfirmationView() {
               <div className="bg-emerald-950/60 border border-emerald-700/50 rounded-xl p-3 text-emerald-300 text-xs flex items-center gap-2">
                 <CheckCircle2 className="w-4 h-4 flex-shrink-0" />
                 <span>
-                  Lot <strong>{lookupResult.lot_id}</strong> found! Collector details loaded.
-                  {lookupResult.integrity_status === "tamper_free" && " Cryptographic integrity verified ✓"}
+                  Lot <strong>{lookupResult.lot_id}</strong> {t.lotFoundMsg}
+                  {lookupResult.integrity_status === "tamper_free" && ` ${t.cryptographicIntegrityVerified}`}
                 </span>
               </div>
             )}
@@ -337,17 +337,17 @@ export function HandoverConfirmationView() {
             {/* Collector Estimated Details Summary — auto-populated from backend */}
             <div className="bg-slate-800/80 rounded-xl p-3 border border-slate-700/80 grid grid-cols-3 gap-2 text-center text-xs">
               <div>
-                <span className="text-slate-400 block text-[10px] font-bold">CATEGORY</span>
+                <span className="text-slate-400 block text-[10px] font-bold">{t.fieldCategory}</span>
                 <span className="font-extrabold text-white">{category || "—"}</span>
               </div>
               <div>
-                <span className="text-slate-400 block text-[10px] font-bold">EST. WEIGHT</span>
+                <span className="text-slate-400 block text-[10px] font-bold">{t.fieldEstWeight}</span>
                 <span className="font-extrabold text-emerald-400">
                   {estimatedWeight > 0 ? `${estimatedWeight} kg` : "—"}
                 </span>
               </div>
               <div>
-                <span className="text-slate-400 block text-[10px] font-bold">LOT ID</span>
+                <span className="text-slate-400 block text-[10px] font-bold">{t.fieldLotId}</span>
                 <span className="font-mono font-bold text-slate-300">{lotId || "—"}</span>
               </div>
             </div>
@@ -356,15 +356,15 @@ export function HandoverConfirmationView() {
             {lookupResult && (
               <div className="bg-slate-800/50 rounded-xl p-2 border border-slate-700/50 grid grid-cols-2 gap-2 text-center text-xs">
                 <div>
-                  <span className="text-slate-400 block text-[10px] font-bold">CREATED</span>
+                  <span className="text-slate-400 block text-[10px] font-bold">{t.fieldCreated}</span>
                   <span className="font-bold text-slate-300">
                     {timestamp ? new Date(timestamp).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }) : "—"}
                   </span>
                 </div>
                 <div>
-                  <span className="text-slate-400 block text-[10px] font-bold">INTEGRITY</span>
+                  <span className="text-slate-400 block text-[10px] font-bold">{t.fieldIntegrity}</span>
                   <span className={`font-bold ${lookupResult.integrity_status === "tamper_free" ? "text-emerald-400" : "text-amber-400"}`}>
-                    {lookupResult.integrity_status === "tamper_free" ? "✓ HMAC Verified" : lookupResult.integrity_status}
+                    {lookupResult.integrity_status === "tamper_free" ? t.hmacVerified : lookupResult.integrity_status}
                   </span>
                 </div>
               </div>
@@ -418,7 +418,7 @@ export function HandoverConfirmationView() {
               >
                 <div className="flex items-center space-x-2 font-bold text-sm text-red-400">
                   <AlertTriangle className="w-4 h-4 flex-shrink-0" />
-                  <span>Weight Mismatch Warning ({mismatchPercent.toFixed(1)}%)</span>
+                  <span>{t.weightMismatchHeading} ({mismatchPercent.toFixed(1)}%)</span>
                 </div>
                 <p>{t.weightMismatchWarning}</p>
               </div>
@@ -440,7 +440,7 @@ export function HandoverConfirmationView() {
                   }`}
                 >
                   <IndianRupee className="w-4 h-4" />
-                  <span>Cash Handed Over (रोख दिले)</span>
+                  <span>{t.payCashHandedOver} (रोख दिले)</span>
                 </button>
 
                 <button
@@ -453,7 +453,7 @@ export function HandoverConfirmationView() {
                   }`}
                 >
                   <QrCode className="w-4 h-4" />
-                  <span>UPI Payment (डिजिटल)</span>
+                  <span>{t.payUpi} (डिजिटल)</span>
                 </button>
               </div>
             </div>
@@ -477,42 +477,42 @@ export function HandoverConfirmationView() {
             <div className="flex items-center space-x-2 text-emerald-400 mb-4">
               <Receipt className="w-5 h-5" />
               <h3 className="font-extrabold text-white text-base">
-                EPR Traceability Proof Card
+                {t.traceabilityProofCard}
               </h3>
             </div>
 
             {submittedRecord ? (
               <div className="bg-slate-950 border border-slate-800 rounded-xl p-4 space-y-3 font-mono text-xs text-slate-300">
                 <div className="flex justify-between border-b border-slate-800 pb-2">
-                  <span className="text-slate-500">REF NO:</span>
+                  <span className="text-slate-500">{t.labelRefNo}</span>
                   <span className="text-emerald-400 font-bold">{submittedRecord.handoverRefNo}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-slate-500">LOT ID:</span>
+                  <span className="text-slate-500">{t.labelLotId}</span>
                   <span className="text-white font-bold">{submittedRecord.lotId}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-slate-500">CATEGORY:</span>
+                  <span className="text-slate-500">{t.labelCategory}</span>
                   <span className="text-white font-bold">{submittedRecord.category}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-slate-500">COLLECTOR WEIGHT:</span>
+                  <span className="text-slate-500">{t.labelCollectorWeight}</span>
                   <span className="text-slate-300">{submittedRecord.collectorWeightKg} kg</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-slate-500">SCALE WEIGHT:</span>
+                  <span className="text-slate-500">{t.labelScaleWeight}</span>
                   <span className="text-emerald-400 font-bold">{submittedRecord.measuredWeightKg} kg</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-slate-500">FINAL PAYOUT:</span>
+                  <span className="text-slate-500">{t.labelFinalPayout}</span>
                   <span className="text-emerald-400 font-bold">₹{submittedRecord.finalPrice.toLocaleString()}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-slate-500">STATUS:</span>
+                  <span className="text-slate-500">{t.labelStatus}</span>
                   <span className="text-emerald-300 uppercase">{submittedRecord.paymentStatus}</span>
                 </div>
                 <div className="pt-2 border-t border-slate-800">
-                  <span className="text-slate-500 block text-[10px]">RECORD HASH CHAIN:</span>
+                  <span className="text-slate-500 block text-[10px]">{t.labelRecordHashChain}</span>
                   <span className="text-[10px] text-slate-400 break-all">{submittedRecord.recordHash}</span>
                 </div>
               </div>
@@ -520,39 +520,39 @@ export function HandoverConfirmationView() {
               <div className="bg-slate-950 border border-emerald-900/50 rounded-xl p-4 space-y-3 font-mono text-xs text-slate-300">
                 <div className="text-center mb-2">
                   <span className="text-emerald-400 text-[10px] font-bold uppercase tracking-wider">
-                    Collector Submitted Details (Pre-Verification)
+                    {t.preVerificationHeading}
                   </span>
                 </div>
                 <div className="flex justify-between border-b border-slate-800 pb-2">
-                  <span className="text-slate-500">REF NO:</span>
+                  <span className="text-slate-500">{t.labelRefNo}</span>
                   <span className="text-emerald-400 font-bold">{lookupResult.handover_ref_no}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-slate-500">LOT ID:</span>
+                  <span className="text-slate-500">{t.labelLotId}</span>
                   <span className="text-white font-bold">{lookupResult.lot_id}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-slate-500">CATEGORY:</span>
+                  <span className="text-slate-500">{t.labelCategory}</span>
                   <span className="text-white font-bold">{lookupResult.category}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-slate-500">COLLECTOR WEIGHT:</span>
+                  <span className="text-slate-500">{t.labelCollectorWeight}</span>
                   <span className="text-emerald-400 font-bold">{lookupResult.collector_weight_kg} kg</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-slate-500">CREATED:</span>
+                  <span className="text-slate-500">{t.labelCreated}</span>
                   <span className="text-slate-300">
                     {new Date(lookupResult.timestamp).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-slate-500">INTEGRITY:</span>
+                  <span className="text-slate-500">{t.labelIntegrity}</span>
                   <span className={`font-bold ${lookupResult.integrity_status === "tamper_free" ? "text-emerald-400" : "text-amber-400"}`}>
-                    {lookupResult.integrity_status === "tamper_free" ? "✓ VERIFIED" : lookupResult.integrity_status}
+                    {lookupResult.integrity_status === "tamper_free" ? t.integrityVerifiedShort : lookupResult.integrity_status}
                   </span>
                 </div>
                 <div className="pt-2 border-t border-slate-800">
-                  <span className="text-slate-500 block text-[10px]">RECORD HASH:</span>
+                  <span className="text-slate-500 block text-[10px]">{t.labelRecordHash}</span>
                   <span className="text-[10px] text-slate-400 break-all">{lookupResult.record_hash}</span>
                 </div>
               </div>
@@ -561,15 +561,15 @@ export function HandoverConfirmationView() {
                 <FileCheck2 className="w-8 h-8 mx-auto text-slate-600" />
                 <p className="text-xs">
                   {lookupAttempted
-                    ? "No record found. Ensure the collector has synced their lot from the phone."
-                    : "Enter the 6-character handover code from the collector's phone to auto-load lot details."}
+                    ? t.noRecordFound
+                    : t.enterHandoverCodeHint}
                 </p>
               </div>
             )}
           </div>
 
           <div className="mt-6 pt-4 border-t border-slate-800 text-[11px] text-slate-500">
-            Complies with CPCB E-Waste (Management) Rules 2022 digital traceability standards.
+            {t.cpcbComplianceFooter}
           </div>
         </div>
       </div>
@@ -582,33 +582,33 @@ export function HandoverConfirmationView() {
               <CheckCircle2 className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-lg font-bold text-white">Settled / Paid Transactions</h2>
+              <h2 className="text-lg font-bold text-white">{t.settledTransactionsHeading}</h2>
               <p className="text-xs text-slate-400">
-                Verified handovers where BOTH Collector and Recycler have confirmed (Double-Confirmed)
+                {t.settledTransactionsSubtitle}
               </p>
             </div>
           </div>
           <span className="text-xs bg-emerald-950 text-emerald-300 font-mono px-3 py-1.5 rounded-full border border-emerald-800 w-fit">
-            {settledPaidRecords.length} Double-Confirmed Transactions
+            {settledPaidRecords.length} {t.doubleConfirmedCount}
           </span>
         </div>
 
         {settledPaidRecords.length === 0 ? (
           <div className="text-center py-10 text-slate-500 text-sm">
-            No settled transactions recorded yet. Confirm a handover above to populate this ledger.
+            {t.noSettledTransactions}
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-950 text-slate-400 uppercase tracking-wider font-semibold border-b border-slate-800">
                 <tr>
-                  <th className="py-3 px-4">Ref Code</th>
-                  <th className="py-3 px-4">Lot / Collector</th>
-                  <th className="py-3 px-4">Category</th>
-                  <th className="py-3 px-4">Scale Weight</th>
-                  <th className="py-3 px-4">Final Payout</th>
-                  <th className="py-3 px-4">Confirmation Status</th>
-                  <th className="py-3 px-4">Settled At</th>
+                  <th className="py-3 px-4">{t.colRefCode}</th>
+                  <th className="py-3 px-4">{t.colLotCollector}</th>
+                  <th className="py-3 px-4">{t.colCategory}</th>
+                  <th className="py-3 px-4">{t.colScaleWeight}</th>
+                  <th className="py-3 px-4">{t.colFinalPayout}</th>
+                  <th className="py-3 px-4">{t.colConfirmationStatus}</th>
+                  <th className="py-3 px-4">{t.colSettledAt}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800 text-slate-300 font-medium">
@@ -635,7 +635,7 @@ export function HandoverConfirmationView() {
                     <td className="py-3.5 px-4">
                       <span className="inline-flex items-center space-x-1 px-2 py-1 rounded-full text-[10px] font-bold bg-emerald-950 text-emerald-300 border border-emerald-700">
                         <CheckCircle2 className="w-3 h-3 text-emerald-400" />
-                        <span>Double Confirmed ✓</span>
+                        <span>{t.doubleConfirmedBadge}</span>
                       </span>
                     </td>
                     <td className="py-3.5 px-4 text-slate-400 text-[11px]">

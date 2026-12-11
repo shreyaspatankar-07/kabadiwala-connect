@@ -53,6 +53,7 @@ def _to_response_dto(
         status=req.status.value,
         categories=req.categories or [],
         photo_urls=req.photo_urls or [],
+        customer_name=req.customer_name,
         address_text=req.address_text,
         weight_category=req.weight_category,
         preferred_time_slot=req.preferred_time_slot,
@@ -96,6 +97,7 @@ async def create_pickup_request(
     pickup = PickupRequest(
         public_code=public_code,
         citizen_phone=payload.phone,
+        customer_name=(payload.customer_name or "").strip() or None,
         location=wkt_location,
         address_text=payload.address,
         categories=payload.categories or [],
@@ -249,11 +251,7 @@ async def accept_pickup(
     if req_uuid:
         stmt = select(PickupRequest).where(PickupRequest.id == req_uuid).with_for_update()
     else:
-        stmt = (
-            select(PickupRequest)
-            .where(PickupRequest.public_code == request_id.strip().upper())
-            .with_for_update()
-        )
+        stmt = select(PickupRequest).where(PickupRequest.public_code == request_id.strip().upper()).with_for_update()
 
     result = await db.execute(stmt)
     pickup = result.scalar_one_or_none()
@@ -262,9 +260,7 @@ async def accept_pickup(
         raise NotFoundError("PickupRequest", request_id)
 
     if pickup.status not in (PickupStatus.CREATED, PickupStatus.DISPATCHED):
-        raise ConflictError(
-            f"Cannot accept request with status '{pickup.status.value}'. Already taken or resolved."
-        )
+        raise ConflictError(f"Cannot accept request with status '{pickup.status.value}'. Already taken or resolved.")
 
     pickup.status = PickupStatus.ACCEPTED
     if current_user:
