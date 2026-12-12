@@ -26,12 +26,21 @@ _TABLES = (
 )
 
 
+def _has_collector_id(inspector: sa.Inspector | None, table_name: str) -> bool:
+    if inspector is None:
+        return True
+    if not inspector.has_table(table_name):
+        return False
+    columns = {col["name"] for col in inspector.get_columns(table_name)}
+    return "collector_id" in columns
+
+
 def upgrade() -> None:
     bind = op.get_bind()
     inspector = None if context.is_offline_mode() else sa.inspect(bind)
 
     for table_name, nullable in _TABLES:
-        if inspector is not None and not inspector.has_table(table_name):
+        if not _has_collector_id(inspector, table_name):
             continue
         op.alter_column(
             table_name,
@@ -44,7 +53,12 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    bind = op.get_bind()
+    inspector = None if context.is_offline_mode() else sa.inspect(bind)
+
     for table_name, nullable in _TABLES:
+        if not _has_collector_id(inspector, table_name):
+            continue
         op.alter_column(
             table_name,
             "collector_id",
