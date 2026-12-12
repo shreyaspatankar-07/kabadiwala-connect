@@ -5,13 +5,14 @@ import uuid
 from datetime import UTC, datetime
 from typing import Annotated
 
+from fastapi import APIRouter, Depends, Query, status
+from geoalchemy2 import Geometry
 from geoalchemy2.elements import WKTElement
 from geoalchemy2.shape import to_shape
-from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy import cast, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_user, get_db, get_optional_current_user
+from app.api.deps import get_db, get_optional_current_user
 from app.core.errors import BadRequestError, ConflictError, NotFoundError
 from app.matching.scoring import haversine_distance_km
 from app.models.pickup import PickupRequest, PickupStatus
@@ -40,10 +41,13 @@ def _extract_lat_lng(location) -> tuple[float, float]:
         return 0.0, 0.0
 
 
-def _to_response_dto(
-    req: PickupRequest, collector_lat: float | None = None, collector_lng: float | None = None
+def _build_pickup_response(
+    req: PickupRequest,
+    lat: float,
+    lng: float,
+    collector_lat: float | None = None,
+    collector_lng: float | None = None,
 ) -> PickupResponseSchema:
-    lat, lng = _extract_lat_lng(req.location)
     dist_km: float | None = None
     if collector_lat is not None and collector_lng is not None and lat != 0.0 and lng != 0.0:
         dist_km = round(haversine_distance_km(collector_lat, collector_lng, lat, lng), 2)
@@ -71,6 +75,19 @@ def _to_response_dto(
     )
 
 
+def _to_response_dto(
+    req: PickupRequest, collector_lat: float | None = None, collector_lng: float | None = None
+) -> PickupResponseSchema:
+    lat, lng = _extract_lat_lng(req.location)
+    return _build_pickup_response(
+        req,
+        lat=lat,
+        lng=lng,
+        collector_lat=collector_lat,
+        collector_lng=collector_lng,
+    )
+
+
 @router.post(
     "/create",
     response_model=PickupResponseSchema,
@@ -94,7 +111,6 @@ async def create_pickup_request(
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> PickupResponseSchema:
     """Public endpoint for households to book an on-demand scrap pickup."""
-    # Validate SMS OTP (Demo OTP "123456" or any 6-digit valid OTP string)
     if not payload.otp or len(payload.otp) < 4:
         raise BadRequestError("Invalid verification OTP. Please provide a valid OTP.")
 
@@ -102,7 +118,6 @@ async def create_pickup_request(
     code_suffix = secrets.token_hex(3).upper()
     public_code = f"PR-MH-{year}-{code_suffix}"
 
-    # Construct PostGIS Point
     wkt_location = WKTElement(f"POINT({payload.lng} {payload.lat})", srid=4326)
 
     pickup = PickupRequest(
@@ -122,7 +137,7 @@ async def create_pickup_request(
     await db.commit()
     await db.refresh(pickup)
 
-    return _to_response_dto(pickup)
+    return _build_pickup_response(pickup, lat=float(payload.lat), lng=float(payload.lng))
 
 
 @router.get(
@@ -197,41 +212,64 @@ async def list_open_pickups(
     lng: float | None = Query(default=None, ge=-180.0, le=180.0),
     radius_meters: float = Query(default=50000.0, gt=0),
 ) -> list[PickupResponseSchema]:
-    is_pg = getattr(db.bind, "dialect", None) and db.bind.dialect.name == "postgresql"
+    bind = db.get_bind()
+    dialect_name = bind.dialect.name if bind is not None else ""
+    is_pg = dialect_name == "postgresql"
+
     base_filters = [
         PickupRequest.status.in_([PickupStatus.CREATED, PickupStatus.DISPATCHED]),
         PickupRequest.assigned_collector_id.is_(None),
     ]
-    if is_pg and lat is not None and lng is not None:
-        from geoalchemy2 import Geography
 
-        pt = func.ST_SetSRID(func.ST_MakePoint(lng, lat), 4326)
+    if is_pg:
+        geom = cast(PickupRequest.location, Geometry)
         stmt = (
-            select(PickupRequest)
-            .where(
-                *base_filters,
-                func.ST_DWithin(
-                    cast(PickupRequest.location, Geography),
-                    cast(pt, Geography),
-                    radius_meters,
-                ),
+            select(
+                PickupRequest,
+                func.ST_Y(geom).label("extracted_lat"),
+                func.ST_X(geom).label("extracted_lng"),
             )
-            .order_by(PickupRequest.created_at.desc())
-            .limit(50)
-        )
-    else:
-        stmt = (
-            select(PickupRequest)
             .where(*base_filters)
             .order_by(PickupRequest.created_at.desc())
-            .limit(50)
+            .limit(100)
         )
+        result = await db.execute(stmt)
+        rows = result.all()
 
+        radius_km = radius_meters / 1000.0
+        responses: list[PickupResponseSchema] = []
+        for req, extracted_lat, extracted_lng in rows:
+            r_lat = float(extracted_lat) if extracted_lat is not None else 0.0
+            r_lng = float(extracted_lng) if extracted_lng is not None else 0.0
+            if r_lat == 0.0 and r_lng == 0.0:
+                r_lat, r_lng = _extract_lat_lng(req.location)
+
+            if lat is not None and lng is not None and r_lat != 0.0 and r_lng != 0.0:
+                if haversine_distance_km(lat, lng, r_lat, r_lng) > radius_km:
+                    continue
+
+            responses.append(
+                _build_pickup_response(
+                    req,
+                    lat=r_lat,
+                    lng=r_lng,
+                    collector_lat=lat,
+                    collector_lng=lng,
+                )
+            )
+        return responses
+
+    stmt = (
+        select(PickupRequest)
+        .where(*base_filters)
+        .order_by(PickupRequest.created_at.desc())
+        .limit(100)
+    )
     result = await db.execute(stmt)
     pickups = result.scalars().all()
     if lat is not None and lng is not None:
         radius_km = radius_meters / 1000.0
-        filtered = []
+        filtered: list[PickupResponseSchema] = []
         for req in pickups:
             r_lat, r_lng = _extract_lat_lng(req.location)
             if haversine_distance_km(lat, lng, r_lat, r_lng) <= radius_km:
@@ -243,7 +281,7 @@ async def list_open_pickups(
 @router.get(
     "/nearby",
     response_model=list[PickupResponseSchema],
-    summary="Get nearby pickup requests for collectors using PostGIS ST_DWithin",
+    summary="Get nearby pickup requests for collectors",
 )
 async def get_nearby_pickups(
     lat: float = Query(..., ge=-90.0, le=90.0, description="Collector current latitude"),
@@ -253,44 +291,7 @@ async def get_nearby_pickups(
     current_user: Annotated[User | None, Depends(get_optional_current_user)] = None,
 ) -> list[PickupResponseSchema]:
     """Finds open pickup requests within radius_meters (default 2.5 km)."""
-    is_pg = getattr(db.bind, "dialect", None) and db.bind.dialect.name == "postgresql"
-
-    if is_pg:
-        from geoalchemy2 import Geography
-
-        pt = func.ST_SetSRID(func.ST_MakePoint(lng, lat), 4326)
-        stmt = (
-            select(PickupRequest)
-            .where(
-                PickupRequest.status.in_([PickupStatus.CREATED, PickupStatus.DISPATCHED]),
-                func.ST_DWithin(
-                    cast(PickupRequest.location, Geography),
-                    cast(pt, Geography),
-                    radius_meters,
-                ),
-            )
-            .order_by(PickupRequest.created_at.desc())
-        )
-    else:
-        stmt = (
-            select(PickupRequest)
-            .where(PickupRequest.status.in_([PickupStatus.CREATED, PickupStatus.DISPATCHED]))
-            .order_by(PickupRequest.created_at.desc())
-        )
-
-    result = await db.execute(stmt)
-    pickups = result.scalars().all()
-
-    radius_km = radius_meters / 1000.0
-    responses: list[PickupResponseSchema] = []
-
-    for req in pickups:
-        r_lat, r_lng = _extract_lat_lng(req.location)
-        dist_km = haversine_distance_km(lat, lng, r_lat, r_lng)
-        if dist_km <= radius_km:
-            dto = _to_response_dto(req, collector_lat=lat, collector_lng=lng)
-            responses.append(dto)
-
+    responses = await list_open_pickups(db=db, lat=lat, lng=lng, radius_meters=radius_meters)
     responses.sort(key=lambda x: x.estimated_distance_km or 999.0)
     return responses
 
@@ -306,7 +307,6 @@ async def accept_pickup(
     current_user: Annotated[User | None, Depends(get_optional_current_user)] = None,
 ) -> PickupResponseSchema:
     """Collector accepts a pickup request, locking the record."""
-    # Search by UUID or public_code
     req_uuid: uuid.UUID | None = None
     try:
         req_uuid = uuid.UUID(request_id)
