@@ -36,6 +36,11 @@ class HandoverConfirmRequest(BaseModel):
     recycler_id: str | None = Field(
         default=None, description="Authorized recycler facility ID confirming handover"
     )
+    payment_mode: str = Field(
+        default="cash_received",
+        pattern=r"^(cash_received|digital_paid|pending)$",
+        description="Settlement payment mode chosen by recycler",
+    )
 
 
 class HandoverConfirmResponse(BaseModel):

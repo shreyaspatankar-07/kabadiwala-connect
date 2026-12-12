@@ -131,7 +131,7 @@ export async function fetchLiveLots(): Promise<MatchedLot[]> {
         photoHash: (item.photo_hashes && item.photo_hashes[0]) || "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
         createdAt: item.created_at || new Date().toISOString(),
         status,
-        handoverRefNo: `REF${item.lot_id.replace(/[^A-Z0-9]/gi, "").slice(-4).toUpperCase()}`,
+        handoverRefNo: item.handover_ref_no || undefined,
       };
     });
   } catch (err) {
@@ -328,6 +328,7 @@ export async function confirmHandoverApi(payload: {
       measured_weight_kg: payload.measuredWeightKg,
       final_price: payload.finalPrice,
       recycler_id: payload.recyclerId,
+      payment_mode: payload.paymentMode || "cash_received",
     }),
   });
 
@@ -373,7 +374,7 @@ export async function fetchSettledLotsApi(
       const finalPrice = Number(item.final_price || item.quoted_price) || 0;
 
       return {
-        handoverRefNo: `HND-${item.lot_id.slice(-4).toUpperCase()}`,
+        handoverRefNo: item.handover_ref_no || item.lot_id,
         lotId: item.lot_id,
         collectorRefId: item.collector_id || "KC-C-7821",
         category: matchedCategory,

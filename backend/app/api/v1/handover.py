@@ -267,3 +267,15 @@ async def update_downstream_status(
         recycler_id=current_user.recycler_id if current_user.role.value == "recycler" else None,
         recovered_fractions=data.recovered_fractions,
     )
+
+
+@router.post(
+    "/{lot_id}/collector-confirm",
+    summary="Collector confirms handover verification & payment received (Double Confirmed)",
+)
+async def collector_confirm_handover(
+    lot_id: str,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    current_user: Annotated[User | None, Depends(get_optional_current_user)] = None,
+):
+    return await HandoverService.collector_confirm_handover(lot_id=lot_id, db=db)

@@ -18,7 +18,7 @@ def test_alembic_configuration_and_revisions():
     script = ScriptDirectory.from_config(config)
     head_rev = script.get_current_head()
 
-    assert head_rev == "0006_pickup_customer_name"
+    assert head_rev == "0007_widen_collector_id_to_64"
 
     rev = script.get_revision(head_rev)
     assert rev is not None

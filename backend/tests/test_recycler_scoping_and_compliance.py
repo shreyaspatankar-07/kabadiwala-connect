@@ -322,3 +322,99 @@ async def test_collector_handover_sync_lookup_and_pickups_alias(db_session: Asyn
             assert any(p["address_text"] == "Dadar West, Mumbai" for p in pk_list.json())
     finally:
         app.dependency_overrides.clear()
+
+
+@pytest.mark.asyncio
+async def test_long_collector_id_real_ref_no_and_two_way_settlement(db_session: AsyncSession):
+    from app.data_pipeline.multi_recycler_seed import seed_multi_recyclers
+
+    await seed_multi_recyclers(db_session)
+    user_a = User(
+        email="rec-a-settle@test.in",
+        role=UserRole.RECYCLER,
+        recycler_id="REC-A",
+        hashed_password="x",
+        is_active=True,
+    )
+    db_session.add(user_a)
+    await db_session.commit()
+
+    async def override_db():
+        yield db_session
+
+    app.dependency_overrides[get_db] = override_db
+    token_a = create_access_token(
+        subject=str(user_a.id),
+        role="recycler",
+        extra_claims={"recycler_id": "REC-A"},
+    )
+    long_collector_id = "KC-C-6D75E97E-B530-4374-B86E-2DC9C6CDE24B"
+
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            lot_res = await client.post(
+                "/api/v1/lots",
+                json={
+                    "lot_id": "KC-MH-2612-5B52D",
+                    "client_lot_id": "client-uuid-j9rvzl",
+                    "recycler_id": "REC-A",
+                    "category": "PCB",
+                    "weight_kg": 10.0,
+                    "quoted_price": 4200.0,
+                    "collection_lat": 19.076,
+                    "collection_lng": 72.8777,
+                },
+            )
+            assert lot_res.status_code == 201
+
+            hnd_res = await client.post(
+                "/api/v1/handover",
+                json={
+                    "lot_id": "KC-MH-2612-5B52D",
+                    "short_code": "J9RVZL",
+                    "recycler_id": "REC-A",
+                    "collector_id": long_collector_id,
+                    "category": "PCB",
+                    "weight_kg": 10.0,
+                    "quoted_price": 4200.0,
+                },
+            )
+            assert hnd_res.status_code == 201
+
+            # 1. Matched Lots returns real handover_ref_no == J9RVZL
+            lots_a = await client.get(
+                "/api/v1/lots",
+                headers={"Authorization": f"Bearer {token_a}"},
+            )
+            assert lots_a.status_code == 200
+            matched = [x for x in lots_a.json() if x["lot_id"] == "KC-MH-2612-5B52D"]
+            assert len(matched) == 1
+            assert matched[0]["handover_ref_no"] == "J9RVZL"
+
+            # 2. Verify J9RVZL returns tamper_free
+            v_res = await client.get("/api/v1/verify/J9RVZL")
+            assert v_res.status_code == 200
+            assert v_res.json()["integrity_status"] == "tamper_free"
+
+            # 3. Recycler confirms handover -> recycler_confirmed=True, collector_confirmed=False
+            c_res = await client.post(
+                "/api/v1/handover/confirm",
+                headers={"Authorization": f"Bearer {token_a}"},
+                json={
+                    "handover_ref_no": "J9RVZL",
+                    "measured_weight_kg": 10.0,
+                    "final_price": 4200.0,
+                    "payment_mode": "digital_paid",
+                },
+            )
+            assert c_res.status_code == 200
+
+            # 4. Collector confirms payment received -> Double Confirmed
+            col_res = await client.post("/api/v1/handover/KC-MH-2612-5B52D/collector-confirm")
+            assert col_res.status_code == 200
+            col_data = col_res.json()
+            assert col_data["collector_confirmed"] is True
+            assert col_data["recycler_confirmed"] is True
+            assert col_data["transaction_status"] == "confirmed"
+    finally:
+        app.dependency_overrides.clear()

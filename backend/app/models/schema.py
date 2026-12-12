@@ -179,7 +179,7 @@ class Collector(Base):
 
     __tablename__ = "collectors"
 
-    collector_id: Mapped[str] = mapped_column(String(32), primary_key=True, index=True)
+    collector_id: Mapped[str] = mapped_column(String(64), primary_key=True, index=True)
     phone: Mapped[str | None] = mapped_column(String(20), unique=True, nullable=True, index=True)
     pin_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)
     preferred_language: Mapped[PreferredLanguage] = mapped_column(
@@ -343,7 +343,7 @@ class Transaction(Base):
         String(40), primary_key=True, index=True, comment="e.g. KC-MH-2609-00123"
     )
     collector_id: Mapped[str] = mapped_column(
-        String(32), ForeignKey("collectors.collector_id"), nullable=False, index=True
+        String(64), ForeignKey("collectors.collector_id"), nullable=False, index=True
     )
     category: Mapped[str] = mapped_column(String(50), nullable=False, index=True)
     weight_kg: Mapped[float] = mapped_column(Numeric(10, 2), nullable=False)
@@ -451,7 +451,7 @@ class LedgerEntry(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     collector_id: Mapped[str] = mapped_column(
-        String(32), ForeignKey("collectors.collector_id"), nullable=False, index=True
+        String(64), ForeignKey("collectors.collector_id"), nullable=False, index=True
     )
     lot_id: Mapped[str | None] = mapped_column(
         String(40), ForeignKey("transactions.lot_id"), nullable=True, index=True
@@ -520,7 +520,7 @@ class SyncQueue(Base):
     __tablename__ = "sync_queue"
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
-    collector_id: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    collector_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     client_tx_id: Mapped[str] = mapped_column(
         String(64), unique=True, nullable=False, index=True, comment="Idempotency key"
     )
@@ -587,7 +587,7 @@ class User(Base):
         index=True,
     )
     collector_id: Mapped[str | None] = mapped_column(
-        String(32), ForeignKey("collectors.collector_id"), nullable=True
+        String(64), ForeignKey("collectors.collector_id"), nullable=True
     )
     recycler_id: Mapped[str | None] = mapped_column(
         String(36), ForeignKey("recyclers.id"), nullable=True
@@ -610,7 +610,7 @@ class SafetyAcknowledgement(Base):
     __tablename__ = "safety_acknowledgements"
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
-    collector_id: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    collector_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     topic_id: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
     acknowledged_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(UTC), nullable=False

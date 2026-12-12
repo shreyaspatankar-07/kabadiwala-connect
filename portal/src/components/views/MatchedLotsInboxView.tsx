@@ -285,7 +285,7 @@ export function MatchedLotsInboxView() {
                   <div className="text-center py-2 bg-slate-800/60 rounded-xl text-xs font-semibold text-slate-400">
                     {t.handoverCodeLabel}{" "}
                     <span className="font-mono text-emerald-400 font-bold">
-                      {lot.handoverRefNo || "H6-GEN2"}
+                      {lot.handoverRefNo || "Pending"}
                     </span>
                   </div>
                 )}

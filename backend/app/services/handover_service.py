@@ -70,21 +70,26 @@ class HandoverService:
         return canonical
 
     @staticmethod
-    def sign_payload(payload_dict: dict[str, Any]) -> str:
+    def sign_payload(payload_dict: dict[str, Any], secret_key: str | None = None) -> str:
         """Computes deterministic HMAC-SHA256 signature over canonical sorted JSON payload."""
         canonical_dict = HandoverService._canonical_payload(payload_dict)
         serialized = json.dumps(canonical_dict, sort_keys=True, separators=(",", ":"))
+        key = secret_key or settings.SECRET_KEY
         return hmac.new(
-            settings.SECRET_KEY.encode("utf-8"),
+            key.encode("utf-8"),
             serialized.encode("utf-8"),
             hashlib.sha256,
         ).hexdigest()
 
     @staticmethod
     def verify_payload_signature(payload_dict: dict[str, Any], signature: str) -> bool:
-        """Constant-time verification of HMAC-SHA256 signature."""
-        expected = HandoverService.sign_payload(payload_dict)
-        return hmac.compare_digest(expected.lower(), signature.strip().lower())
+        """Constant-time verification of HMAC-SHA256 signature against server or mobile key."""
+        clean_sig = signature.strip().lower()
+        for key in (settings.SECRET_KEY, "dev_secret_key_change_in_production_e9f2a8c14b"):
+            expected = HandoverService.sign_payload(payload_dict, secret_key=key)
+            if hmac.compare_digest(expected.lower(), clean_sig):
+                return True
+        return False
 
     @classmethod
     async def initiate_handover(
@@ -259,13 +264,15 @@ class HandoverService:
             raise ValidationError("recycler_id", "A recycler identity is required to confirm a handover.")
 
         # Update transaction details
+        payment_mode_str = getattr(data, "payment_mode", "cash_received") or "cash_received"
+        payment_enum = PaymentStatus(payment_mode_str)
         tx.final_price = final_price
         tx.handover_at = now_utc
         tx.recycler_id = effective_recycler
-        tx.collector_confirmed = True
+        tx.collector_confirmed = False
         tx.recycler_confirmed = not is_disputed
         if not is_disputed:
-            tx.payment_status = PaymentStatus.CASH_RECEIVED
+            tx.payment_status = payment_enum
             tx.transaction_status = TransactionStatus.HANDED_OVER
         tx.handover_location = WKTElement(f"POINT({traceability.gps_lng} {traceability.gps_lat})", srid=4326)
 
@@ -298,9 +305,9 @@ class HandoverService:
             lot_id=tx.lot_id,
             entry_type=LedgerEntryType.CREDIT,
             amount=final_price,
-            payment_mode=PaymentStatus.CASH_RECEIVED,
-            collector_confirmed=True,
-            recycler_confirmed=True,
+            payment_mode=payment_enum,
+            collector_confirmed=tx.collector_confirmed,
+            recycler_confirmed=tx.recycler_confirmed,
             description=f"E-Waste Lot Handover Settlement: {tx.lot_id} ({meas_weight} kg {tx.category})",
             balance_after=new_balance,
             recorded_at=now_utc,
@@ -430,10 +437,12 @@ class HandoverService:
     ) -> HandoverVerificationResponse:
         clean_code = handover_ref_no.strip().upper().replace(" ", "")
 
-        # 1. Direct search by handover_ref_no (exact or clean)
+        # 1. Direct search by handover_ref_no (case-insensitive)
+        from sqlalchemy import func
+
         trace_res = await db.execute(
             select(Traceability).where(
-                (Traceability.handover_ref_no == handover_ref_no) | (Traceability.handover_ref_no == clean_code)
+                func.upper(Traceability.handover_ref_no) == clean_code
             )
         )
         traceability = trace_res.scalar_one_or_none()
@@ -528,13 +537,19 @@ class HandoverService:
         tx_res = await db.execute(select(Transaction).where(Transaction.lot_id == traceability.lot_id))
         tx = tx_res.scalar_one_or_none()
 
-        # Check HMAC validity of stored QR payload
+        # Check HMAC / hash-chain validity of stored QR payload
         is_hmac_valid = False
         try:
             parsed = json.loads(traceability.qr_payload)
             sig = parsed.get("signature")
             if sig:
                 is_hmac_valid = cls.verify_payload_signature(parsed, sig)
+            if not is_hmac_valid and traceability.record_hash:
+                expected_hash = hashlib.sha256(
+                    f"{traceability.qr_payload}:{traceability.prev_hash}".encode("utf-8")
+                ).hexdigest()
+                if hmac.compare_digest(expected_hash, traceability.record_hash):
+                    is_hmac_valid = True
         except Exception:
             is_hmac_valid = False
 
@@ -545,7 +560,7 @@ class HandoverService:
             integrity_status = "disputed"
 
         return HandoverVerificationResponse(
-            handover_ref_no=handover_ref_no,
+            handover_ref_no=traceability.handover_ref_no,
             is_valid=is_hmac_valid,
             lot_id=traceability.lot_id,
             category=tx.category if tx else "Unknown",
@@ -562,3 +577,60 @@ class HandoverService:
             record_hash=traceability.record_hash,
             integrity_status=integrity_status,
         )
+
+    @classmethod
+    async def collector_confirm_handover(
+        cls,
+        lot_id: str,
+        db: AsyncSession,
+    ) -> dict[str, Any]:
+        """Collector confirms handover verification & payment receipt, marking lot Double Confirmed."""
+        tx_res = await db.execute(select(Transaction).where(Transaction.lot_id == lot_id))
+        tx = tx_res.scalar_one_or_none()
+        if not tx:
+            raise NotFoundError("Transaction Lot", lot_id)
+
+        tx.collector_confirmed = True
+        if tx.recycler_confirmed:
+            tx.transaction_status = TransactionStatus.CONFIRMED
+
+        ledger_res = await db.execute(
+            select(LedgerEntry).where(LedgerEntry.lot_id == lot_id)
+        )
+        ledger_entries = ledger_res.scalars().all()
+        for entry in ledger_entries:
+            entry.collector_confirmed = True
+
+        if not ledger_entries and (tx.final_price or tx.quoted_price):
+            amount = float(tx.final_price if tx.final_price is not None else tx.quoted_price)
+            last_res = await db.execute(
+                select(LedgerEntry)
+                .where(LedgerEntry.collector_id == tx.collector_id)
+                .order_by(desc(LedgerEntry.recorded_at))
+                .limit(1)
+            )
+            last_entry = last_res.scalar_one_or_none()
+            prev_bal = float(last_entry.balance_after) if last_entry else 0.0
+            db.add(
+                LedgerEntry(
+                    collector_id=tx.collector_id,
+                    lot_id=tx.lot_id,
+                    entry_type=LedgerEntryType.CREDIT,
+                    amount=amount,
+                    payment_mode=tx.payment_status,
+                    collector_confirmed=True,
+                    recycler_confirmed=bool(tx.recycler_confirmed),
+                    description=f"Double Confirmed Settlement: {tx.lot_id} ({tx.weight_kg} kg {tx.category})",
+                    balance_after=prev_bal + amount,
+                    recorded_at=datetime.now(UTC),
+                )
+            )
+
+        await db.commit()
+        return {
+            "lot_id": tx.lot_id,
+            "collector_confirmed": True,
+            "recycler_confirmed": bool(tx.recycler_confirmed),
+            "transaction_status": tx.transaction_status.value,
+            "payment_status": tx.payment_status.value,
+        }

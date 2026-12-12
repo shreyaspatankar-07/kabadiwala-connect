@@ -89,7 +89,7 @@ def _haversine(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
 
 class LotsService:
     @staticmethod
-    def _to_response(t: Transaction) -> LotResponse:
+    def _to_response(t: Transaction, handover_ref_no: str | None = None) -> LotResponse:
         try:
             pt = to_shape(t.collection_location)
             c_lat, c_lng = pt.y, pt.x
@@ -122,6 +122,7 @@ class LotsService:
             transaction_status=t.transaction_status.value,
             collector_confirmed=getattr(t, "collector_confirmed", True),
             recycler_confirmed=getattr(t, "recycler_confirmed", False),
+            handover_ref_no=handover_ref_no,
             anomaly_flag=t.anomaly_flag,
             anomaly_reason=t.anomaly_reason,
             updated_at=t.updated_at,
@@ -317,7 +318,18 @@ class LotsService:
 
         result = await db.execute(query.order_by(Transaction.created_at.desc()).limit(limit))
         lots = result.scalars().all()
-        return [cls._to_response(t) for t in lots]
+        lot_ids = [t.lot_id for t in lots]
+        ref_map: dict[str, str] = {}
+        if lot_ids:
+            trace_res = await db.execute(
+                select(Traceability.lot_id, Traceability.handover_ref_no)
+                .where(Traceability.lot_id.in_(lot_ids))
+                .order_by(Traceability.created_at.desc())
+            )
+            for t_lot_id, t_ref_no in trace_res.all():
+                if t_lot_id not in ref_map and t_ref_no:
+                    ref_map[t_lot_id] = t_ref_no
+        return [cls._to_response(t, handover_ref_no=ref_map.get(t.lot_id)) for t in lots]
 
     @classmethod
     async def get_lot(cls, lot_id: str, db: AsyncSession) -> LotResponse:
@@ -325,7 +337,14 @@ class LotsService:
         t = res.scalar_one_or_none()
         if not t:
             raise NotFoundError("Lot", lot_id)
-        return cls._to_response(t)
+        trace_res = await db.execute(
+            select(Traceability.handover_ref_no)
+            .where(Traceability.lot_id == lot_id)
+            .order_by(Traceability.created_at.desc())
+            .limit(1)
+        )
+        ref_no = trace_res.scalar_one_or_none()
+        return cls._to_response(t, handover_ref_no=ref_no)
 
     @classmethod
     async def update_lot_status(

@@ -85,6 +85,7 @@ class LotResponse(BaseModel):
     transaction_status: str
     collector_confirmed: bool = True
     recycler_confirmed: bool = False
+    handover_ref_no: str | None = None
     anomaly_flag: bool
     anomaly_reason: str | None
     updated_at: datetime
