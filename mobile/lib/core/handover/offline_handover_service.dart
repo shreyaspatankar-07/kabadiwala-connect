@@ -118,7 +118,51 @@ class OfflineHandoverService {
     }
   }
 
-  /// Initiates handover offline: generates unique short code, creates HMAC-signed QR, and updates Drift.
+  /// Returns an already-persisted handover code & QR payload for [lotId] from Drift SQLite,
+  /// or null if handover has not yet been initiated for this lot.
+  Future<HandoverInitiateResult?> getExistingHandover(String lotId) async {
+    final txRow = await (_db.select(_db.localTransactions)
+          ..where((t) => t.lotId.equals(lotId)))
+        .getSingleOrNull();
+    final traceRow = await (_db.select(_db.localTraceability)
+          ..where((t) => t.lotId.equals(lotId))
+          ..orderBy([(t) => OrderingTerm.desc(t.createdAt)])
+          ..limit(1))
+        .getSingleOrNull();
+
+    final code = traceRow?.handoverRefNo ?? txRow?.handoverCode;
+    final qr = traceRow?.qrPayload ?? txRow?.qrPayload;
+    if (code == null || code.isEmpty || qr == null || qr.isEmpty) {
+      return null;
+    }
+    String sig = '';
+    try {
+      final parsed = jsonDecode(qr) as Map<String, dynamic>;
+      sig = parsed['signature']?.toString() ?? '';
+    } catch (_) {}
+
+    return HandoverInitiateResult(
+      lotId: lotId,
+      handoverRefNo: code,
+      qrPayload: qr,
+      signature: sig,
+      timestamp: traceRow?.timestamp ?? txRow?.createdAt ?? DateTime.now().toUtc(),
+      weightKg: traceRow?.weightKg ?? txRow?.weightKg ?? 0.0,
+    );
+  }
+
+  /// Checks whether the persisted handover for [lotId] is already synced to cloud.
+  Future<bool> isHandoverSynced(String lotId) async {
+    final traceRow = await (_db.select(_db.localTraceability)
+          ..where((t) => t.lotId.equals(lotId))
+          ..orderBy([(t) => OrderingTerm.desc(t.createdAt)])
+          ..limit(1))
+        .getSingleOrNull();
+    return traceRow?.isSynced ?? false;
+  }
+
+  /// Initiates handover offline: generates unique short code ONCE, creates HMAC-signed QR, and updates Drift.
+  /// If a handover code & QR already exist for [lotId], returns them without regenerating.
   Future<HandoverInitiateResult> initiateHandover({
     required String lotId,
     required double weightKg,
@@ -130,6 +174,20 @@ class OfflineHandoverService {
     DateTime? timestamp,
     ValueChanged<bool>? onSyncComplete,
   }) async {
+    final existing = await getExistingHandover(lotId);
+    if (existing != null) {
+      final alreadySynced = await isHandoverSynced(lotId);
+      if (alreadySynced) {
+        onSyncComplete?.call(true);
+      } else {
+        unawaited(
+          retryHandoverSync(existing.handoverRefNo, recyclerId: recyclerId)
+              .then((ok) => onSyncComplete?.call(ok)),
+        );
+      }
+      return existing;
+    }
+
     final effectiveCollectorId = collectorId ??
         await SessionService.getCollectorId() ??
         await SessionService.getOrCreateCollectorId();
@@ -185,10 +243,12 @@ class OfflineHandoverService {
           ),
         );
 
-    // 2. Update LocalTransactions status to 'handover_pending' and bind recyclerId
+    // 2. Update LocalTransactions status to 'handover_pending' and persist handoverCode + qrPayload
     await (_db.update(_db.localTransactions)..where((t) => t.lotId.equals(lotId))).write(
       LocalTransactionsCompanion(
         transactionStatus: const Value('handover_pending'),
+        handoverCode: Value(refNo),
+        qrPayload: Value(qrPayloadStr),
         recyclerId: recyclerId != null ? Value(recyclerId) : const Value.absent(),
       ),
     );
@@ -336,6 +396,39 @@ class OfflineHandoverService {
         }
       } catch (e) {
         debugPrint('[OfflineHandoverService] Live push error on $base: $e');
+      }
+    }
+    return false;
+  }
+
+  /// Collector confirms handover verification & payment received -> Double Confirmed / Settled.
+  Future<bool> collectorConfirmSettlement(String lotId) async {
+    await (_db.update(_db.localTransactions)..where((t) => t.lotId.equals(lotId)))
+        .write(
+      const LocalTransactionsCompanion(
+        collectorConfirmed: Value(true),
+        transactionStatus: Value('confirmed'),
+      ),
+    );
+
+    final urlsToTry = [AppConfig.apiBaseUrl, ...AppConfig.candidateUrls];
+    final headers = await SessionService.getAuthHeaders();
+    for (final base in urlsToTry.toSet()) {
+      try {
+        final res = await http
+            .post(
+              Uri.parse('$base/handover/$lotId/collector-confirm'),
+              headers: headers,
+            )
+            .timeout(const Duration(seconds: 12));
+        if (res.statusCode == 200 || res.statusCode == 201) {
+          await (_db.update(_db.localTransactions)
+                ..where((t) => t.lotId.equals(lotId)))
+              .write(const LocalTransactionsCompanion(isSynced: Value(true)));
+          return true;
+        }
+      } catch (e) {
+        debugPrint('[OfflineHandoverService] collectorConfirm error on $base: $e');
       }
     }
     return false;

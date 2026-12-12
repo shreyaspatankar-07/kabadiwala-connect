@@ -410,6 +410,10 @@ class SyncEngine {
             if (l is! Map<String, dynamic>) continue;
             final lotId = l['lot_id']?.toString();
             if (lotId == null || lotId.isEmpty) continue;
+            final existingTx = await (_db.select(_db.localTransactions)
+                  ..where((t) => t.lotId.equals(lotId)))
+                .getSingleOrNull();
+            final remoteCode = l['handover_ref_no']?.toString();
             await _db.into(_db.localTransactions).insertOnConflictUpdate(
                   LocalTransactionsCompanion.insert(
                     lotId: lotId,
@@ -421,6 +425,14 @@ class SyncEngine {
                     quotedPrice: (l['quoted_price'] as num?)?.toDouble() ?? 0.0,
                     finalPrice: Value((l['final_price'] as num?)?.toDouble()),
                     recyclerId: Value(l['recycler_id']?.toString()),
+                    handoverCode: Value(
+                      (remoteCode != null && remoteCode.isNotEmpty)
+                          ? remoteCode
+                          : existingTx?.handoverCode,
+                    ),
+                    qrPayload: Value(existingTx?.qrPayload),
+                    collectorConfirmed: Value(l['collector_confirmed'] == true),
+                    recyclerConfirmed: Value(l['recycler_confirmed'] == true),
                     collectionLat: (l['collection_lat'] as num?)?.toDouble() ?? 0.0,
                     collectionLng: (l['collection_lng'] as num?)?.toDouble() ?? 0.0,
                     handoverLat: Value((l['handover_lat'] as num?)?.toDouble()),

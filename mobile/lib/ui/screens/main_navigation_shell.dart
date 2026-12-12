@@ -8,6 +8,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../core/audio/audio_service.dart';
 import '../../core/auth/session_service.dart';
 import '../../core/config/app_config.dart';
+import '../../core/handover/offline_handover_service.dart';
 import '../../core/haptics/haptic_service.dart';
 import '../../core/services/location_service.dart';
 import '../../core/theme/app_theme.dart';
@@ -79,9 +80,12 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
   SyncEngine? _syncEngine;
   StreamSubscription<SyncEngineState>? _syncSub;
   RealtimeChannel? _pickupRealtimeChannel;
+  RealtimeChannel? _txRealtimeChannel;
   Timer? _pickupPollTimer;
   PickupDispatchNotifier? _fallbackPickupNotifier;
   bool _isPickupDialogOpen = false;
+  bool _isSettlementDialogOpen = false;
+  final Set<String> _promptedSettlementLotIds = <String>{};
 
   final List<String> _tabPromptKeys = [
     'tabAddLot',
@@ -147,6 +151,7 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
         debugPrint('[MainNavigationShell] SyncEngine init fallback: $e');
       }
       _initRealtimePickupSubscription();
+      _initRealtimeSettlementSubscription();
       _startPickupPolling();
     }
 
@@ -220,6 +225,112 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
       }
     } catch (e) {
       debugPrint('[MainNavigationShell] _pollForNewPickups error: $e');
+    }
+  }
+
+  void _initRealtimeSettlementSubscription() {
+    if (!AppConfig.isSupabaseConfigured) return;
+    try {
+      final client = Supabase.instance.client;
+      _txRealtimeChannel = client
+          .channel('mobile-tx-settlements')
+          .onPostgresChanges(
+            event: PostgresChangeEvent.update,
+            schema: 'public',
+            table: 'transactions',
+            callback: (payload) {
+              if (!mounted || payload.newRecord.isEmpty) return;
+              final rec = payload.newRecord;
+              final lotId = rec['lot_id']?.toString();
+              final recyclerConf = rec['recycler_confirmed'] == true;
+              final collectorConf = rec['collector_confirmed'] == true;
+              if (lotId != null &&
+                  recyclerConf &&
+                  !collectorConf &&
+                  !_isSettlementDialogOpen &&
+                  !_promptedSettlementLotIds.contains(lotId)) {
+                final amount =
+                    (rec['final_price'] as num?)?.toDouble() ??
+                    (rec['quoted_price'] as num?)?.toDouble() ??
+                    0.0;
+                final payMode = rec['payment_status']?.toString() ?? 'cash_received';
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (mounted && !_isSettlementDialogOpen) {
+                    _showSettlementConfirmDialog(lotId, amount, payMode);
+                  }
+                });
+              }
+            },
+          )
+          .subscribe();
+    } catch (e) {
+      debugPrint('[MainNavigationShell] Realtime tx subscription skipped: $e');
+    }
+  }
+
+  Future<void> _showSettlementConfirmDialog(
+    String lotId,
+    double amount,
+    String paymentMode,
+  ) async {
+    _isSettlementDialogOpen = true;
+    _promptedSettlementLotIds.add(lotId);
+    unawaited(HapticService.heavyImpact());
+    unawaited(
+      widget.audioService.speak(
+        _activeLocale == 'mr'
+            ? 'रीसायकलरने हस्तांतरण तपासले आहे. ₹${amount.toStringAsFixed(0)} मिळाल्याची पुष्टी करा.'
+            : (_activeLocale == 'hi'
+                ? 'रीसायकलर ने हस्तांतरण सत्यापित किया है। ₹${amount.toStringAsFixed(0)} प्राप्त की पुष्टि करें।'
+                : 'Handover verified by recycler. Confirm receipt of ₹${amount.toStringAsFixed(0)}.'),
+        localeOverride: _activeLocale,
+      ),
+    );
+    try {
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (ctx) => AlertDialog(
+          title: Text(
+            _activeLocale == 'mr'
+                ? 'हस्तांतरण व पेमेंट पुष्टी'
+                : (_activeLocale == 'hi'
+                    ? 'हस्तांतरण और भुगतान पुष्टि'
+                    : 'Handover & Payment Verification'),
+            style: const TextStyle(fontWeight: FontWeight.w900),
+          ),
+          content: Text(
+            'Lot: $lotId\nAmount: ₹${amount.toStringAsFixed(0)} ($paymentMode)\n\n'
+            '${_activeLocale == 'mr' ? 'रीसायकलरने माल स्वीकारला आहे. पैसे मिळाले असल्यास खालील बटण दाबा.' : (_activeLocale == 'hi' ? 'रीसायकलर ने लॉट सत्यापित किया है। भुगतान मिलने पर पुष्टि करें।' : 'The recycler has verified this handover. Confirm once payment is received.')}',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Later'),
+            ),
+            ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppTheme.greenGoEarn,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () async {
+                await OfflineHandoverService(_db).collectorConfirmSettlement(lotId);
+                if (ctx.mounted) Navigator.pop(ctx);
+              },
+              icon: const Icon(Icons.verified_rounded),
+              label: Text(
+                _activeLocale == 'mr'
+                    ? 'हस्तांतरण व पैसे मिळाले'
+                    : (_activeLocale == 'hi'
+                        ? 'हस्तांतरण और भुगतान की पुष्टि करें'
+                        : 'Confirm Handover & Payment Received'),
+              ),
+            ),
+          ],
+        ),
+      );
+    } finally {
+      _isSettlementDialogOpen = false;
     }
   }
 
@@ -333,6 +444,7 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
     _syncSub?.cancel();
     _pickupPollTimer?.cancel();
     _pickupRealtimeChannel?.unsubscribe();
+    _txRealtimeChannel?.unsubscribe();
     _syncEngine?.dispose();
     _fallbackPickupNotifier?.dispose();
     if (_ownsDb) {

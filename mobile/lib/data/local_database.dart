@@ -35,7 +35,7 @@ class AppDatabase extends _$AppDatabase {
   }
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -43,7 +43,12 @@ class AppDatabase extends _$AppDatabase {
           await m.createAll();
         },
         onUpgrade: (Migrator m, int from, int to) async {
-          // Future schema migrations for mobile local db
+          if (from < 2) {
+            await m.addColumn(localTransactions, localTransactions.handoverCode);
+            await m.addColumn(localTransactions, localTransactions.qrPayload);
+            await m.addColumn(localTransactions, localTransactions.collectorConfirmed);
+            await m.addColumn(localTransactions, localTransactions.recyclerConfirmed);
+          }
         },
       );
 

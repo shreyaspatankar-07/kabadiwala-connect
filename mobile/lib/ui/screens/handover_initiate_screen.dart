@@ -96,6 +96,35 @@ class _HandoverInitiateScreenState extends State<HandoverInitiateScreen> {
   }
 
   Future<void> _generateHandoverQR() async {
+    // Always load stored handoverCode & qrPayload from Drift SQLite first (never regenerate on view)
+    final existing = await _handoverService.getExistingHandover(widget.lotId);
+    if (existing != null) {
+      final synced = await _handoverService.isHandoverSynced(widget.lotId);
+      if (mounted) {
+        setState(() {
+          _handoverResult = existing;
+          _isQrGenerated = true;
+          _isSyncedToCloud = synced;
+          _isSyncingToCloud = !synced;
+        });
+      }
+      if (!synced) {
+        unawaited(
+          _handoverService
+              .retryHandoverSync(existing.handoverRefNo, recyclerId: widget.recyclerId)
+              .then((ok) {
+            if (mounted) {
+              setState(() {
+                _isSyncedToCloud = ok;
+                _isSyncingToCloud = false;
+              });
+            }
+          }),
+        );
+      }
+      return;
+    }
+
     await HapticService.heavyImpact();
     double gpsLat = widget.initialGpsLat ?? 0.0;
     double gpsLng = widget.initialGpsLng ?? 0.0;

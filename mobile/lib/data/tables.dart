@@ -80,6 +80,10 @@ class LocalTransactions extends Table {
   RealColumn get quotedPrice => real()();
   RealColumn get finalPrice => real().nullable()();
   TextColumn get recyclerId => text().nullable()();
+  TextColumn get handoverCode => text().nullable()();
+  TextColumn get qrPayload => text().nullable()();
+  BoolColumn get collectorConfirmed => boolean().withDefault(const Constant(false))();
+  BoolColumn get recyclerConfirmed => boolean().withDefault(const Constant(false))();
   RealColumn get collectionLat => real()();
   RealColumn get collectionLng => real()();
   RealColumn get handoverLat => real().nullable()();

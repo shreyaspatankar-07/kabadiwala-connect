@@ -6,6 +6,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../../core/audio/audio_service.dart';
 import '../../core/auth/session_service.dart';
+import '../../core/handover/offline_handover_service.dart';
 import '../../core/haptics/haptic_service.dart';
 import '../../core/pdf/pdf_statement_generator.dart';
 import '../../core/sharing/share_service.dart';
@@ -817,6 +818,47 @@ class _EarningsScreenState extends State<EarningsScreen> {
             ],
           ),
           const SizedBox(height: 10),
+          if (lot.recyclerConfirmed && !lot.collectorConfirmed) ...[
+            ElevatedButton.icon(
+              key: Key('btn_collector_confirm_${lot.lotId}'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppTheme.greenGoEarn,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                padding: const EdgeInsets.symmetric(vertical: 12),
+              ),
+              onPressed: () async {
+                final messenger = ScaffoldMessenger.of(context);
+                await HapticService.heavyImpact();
+                await OfflineHandoverService(widget.db).collectorConfirmSettlement(lot.lotId);
+                if (mounted) {
+                  await _loadOverview();
+                  messenger.showSnackBar(
+                    SnackBar(
+                      backgroundColor: AppTheme.greenGoEarn,
+                      content: Text(
+                        isMr
+                            ? 'हस्तांतरण व पैसे मिळाल्याची पुष्टी पूर्ण!'
+                            : (isHi
+                                ? 'हस्तांतरण और भुगतान की पुष्टि पूर्ण!'
+                                : 'Handover & Payment Confirmed (Double Confirmed)!'),
+                      ),
+                    ),
+                  );
+                }
+              },
+              icon: const Icon(Icons.verified_rounded, size: 18),
+              label: Text(
+                isMr
+                    ? 'हस्तांतरण व पैसे मिळाल्याची पुष्टी करा'
+                    : (isHi
+                        ? 'हस्तांतरण और भुगतान प्राप्त की पुष्टि करें'
+                        : 'Confirm Handover & Payment Received'),
+                style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13),
+              ),
+            ),
+            const SizedBox(height: 8),
+          ],
           // Button to Re-display Handover QR Certificate
           ElevatedButton.icon(
             style: ElevatedButton.styleFrom(
@@ -826,13 +868,15 @@ class _EarningsScreenState extends State<EarningsScreen> {
               padding: const EdgeInsets.symmetric(vertical: 10),
             ),
             onPressed: () async {
+              final navigator = Navigator.of(context);
               await HapticService.heavyImpact();
-              await Navigator.of(context).push(
+              await navigator.push(
                 MaterialPageRoute(
                   builder: (_) => HandoverInitiateScreen(
                     lotId: lot.lotId,
                     initialWeightKg: lot.weightKg,
                     category: lot.category,
+                    recyclerId: lot.recyclerId,
                     recyclerName: 'Authorized Recycler',
                     quotedPrice: lot.quotedPrice,
                     db: widget.db,
