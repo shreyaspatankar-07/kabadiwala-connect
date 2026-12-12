@@ -805,7 +805,7 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
     final nearby = await notifier.fetchNearbyPickups(
       lat: queryLat,
       lng: queryLng,
-      radiusMeters: 15000.0,
+      radiusMeters: 50000.0,
       playAudioAlert: false,
     );
 

@@ -55,12 +55,16 @@ def _to_response_dto(
         categories=req.categories or [],
         photo_urls=req.photo_urls or [],
         customer_name=req.customer_name,
+        citizen_phone=req.citizen_phone,
         address_text=req.address_text,
         weight_category=req.weight_category,
         preferred_time_slot=req.preferred_time_slot,
         latitude=lat,
         longitude=lng,
+        lat=lat,
+        lng=lng,
         estimated_distance_km=dist_km,
+        distance_km=dist_km,
         assigned_collector_id=str(req.assigned_collector_id) if req.assigned_collector_id else None,
         created_at=req.created_at,
         updated_at=req.updated_at,
@@ -193,12 +197,36 @@ async def list_open_pickups(
     lng: float | None = Query(default=None, ge=-180.0, le=180.0),
     radius_meters: float = Query(default=50000.0, gt=0),
 ) -> list[PickupResponseSchema]:
-    stmt = (
-        select(PickupRequest)
-        .where(PickupRequest.status.in_([PickupStatus.CREATED, PickupStatus.DISPATCHED]))
-        .order_by(PickupRequest.created_at.desc())
-        .limit(50)
-    )
+    is_pg = getattr(db.bind, "dialect", None) and db.bind.dialect.name == "postgresql"
+    base_filters = [
+        PickupRequest.status.in_([PickupStatus.CREATED, PickupStatus.DISPATCHED]),
+        PickupRequest.assigned_collector_id.is_(None),
+    ]
+    if is_pg and lat is not None and lng is not None:
+        from geoalchemy2 import Geography
+
+        pt = func.ST_SetSRID(func.ST_MakePoint(lng, lat), 4326)
+        stmt = (
+            select(PickupRequest)
+            .where(
+                *base_filters,
+                func.ST_DWithin(
+                    cast(PickupRequest.location, Geography),
+                    cast(pt, Geography),
+                    radius_meters,
+                ),
+            )
+            .order_by(PickupRequest.created_at.desc())
+            .limit(50)
+        )
+    else:
+        stmt = (
+            select(PickupRequest)
+            .where(*base_filters)
+            .order_by(PickupRequest.created_at.desc())
+            .limit(50)
+        )
+
     result = await db.execute(stmt)
     pickups = result.scalars().all()
     if lat is not None and lng is not None:
@@ -220,7 +248,7 @@ async def list_open_pickups(
 async def get_nearby_pickups(
     lat: float = Query(..., ge=-90.0, le=90.0, description="Collector current latitude"),
     lng: float = Query(..., ge=-180.0, le=180.0, description="Collector current longitude"),
-    radius_meters: float = Query(2500.0, gt=0, le=50000.0, description="Spatial search radius in meters"),
+    radius_meters: float = Query(2500.0, gt=0, description="Spatial search radius in meters"),
     db: Annotated[AsyncSession, Depends(get_db)] = None,
     current_user: Annotated[User | None, Depends(get_optional_current_user)] = None,
 ) -> list[PickupResponseSchema]:

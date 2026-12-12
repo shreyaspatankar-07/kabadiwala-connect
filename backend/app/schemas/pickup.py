@@ -80,12 +80,16 @@ class PickupResponseSchema(BaseModel):
     categories: list[str]
     photo_urls: list[str]
     customer_name: str | None = None
+    citizen_phone: str | None = None
     address_text: str | None = None
     weight_category: str | None = None
     preferred_time_slot: str | None = None
     latitude: float
     longitude: float
+    lat: float | None = None
+    lng: float | None = None
     estimated_distance_km: float | None = None
+    distance_km: float | None = None
     assigned_collector_id: str | None = None
     created_at: datetime
     updated_at: datetime

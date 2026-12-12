@@ -418,3 +418,53 @@ async def test_long_collector_id_real_ref_no_and_two_way_settlement(db_session: 
             assert col_data["transaction_status"] == "confirmed"
     finally:
         app.dependency_overrides.clear()
+
+
+@pytest.mark.asyncio
+async def test_create_pickup_then_get_pickups_returns_created_request(db_session: AsyncSession):
+    async def override_db():
+        yield db_session
+
+    app.dependency_overrides[get_db] = override_db
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            create_res = await client.post(
+                "/api/v1/pickup/create",
+                json={
+                    "lat": 20.9320,
+                    "lng": 77.7523,
+                    "address": "Rajapeth, Amravati",
+                    "categories": [],
+                    "photos": ["https://example.com/scrap1.jpg"],
+                    "phone": "+919820055555",
+                    "otp": "123456",
+                    "weight_category": "5–20 kg",
+                    "preferred_time_slot": "Immediate (Next 2 Hours)",
+                },
+            )
+            assert create_res.status_code == 201
+            created = create_res.json()
+            assert created["status"] == "CREATED"
+
+            list_res = await client.get(
+                "/api/v1/pickups",
+                params={"lat": 20.9159137, "lng": 77.7675588, "radius_meters": 50000.0},
+            )
+            assert list_res.status_code == 200
+            items = list_res.json()
+            assert len(items) == 1
+            item = items[0]
+            assert item["id"] == created["id"]
+            assert item["public_code"] == created["public_code"]
+            assert item["status"] == "CREATED"
+            assert item["citizen_phone"] == "+919820055555"
+            assert item["customer_name"] is None
+            assert item["address_text"] == "Rajapeth, Amravati"
+            assert item["photo_urls"] == ["https://example.com/scrap1.jpg"]
+            assert item["weight_category"] == "5–20 kg"
+            assert item["preferred_time_slot"] == "Immediate (Next 2 Hours)"
+            assert item["lat"] == pytest.approx(20.9320, abs=1e-4)
+            assert item["lng"] == pytest.approx(77.7523, abs=1e-4)
+            assert item["distance_km"] is not None
+    finally:
+        app.dependency_overrides.clear()

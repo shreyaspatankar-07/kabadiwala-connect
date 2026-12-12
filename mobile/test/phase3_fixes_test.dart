@@ -275,5 +275,33 @@ void main() {
       expect(find.text('1/2'), findsOneWidget);
       expect(find.text('2/2'), findsOneWidget);
     });
+
+    test('PickupRequestDto.fromJson safely handles nullable fields and /pickups keys', () {
+      final dto = PickupRequestDto.fromJson({
+        'id': '00000000-0000-0000-0000-000000000099',
+        'public_code': 'PR-MH-2026-XYZ123',
+        'status': 'CREATED',
+        'categories': [],
+        'photo_urls': ['https://example.com/p1.jpg'],
+        'customer_name': null,
+        'citizen_phone': '+919820055555',
+        'address_text': 'Rajapeth, Amravati',
+        'weight_category': '5–20 kg',
+        'preferred_time_slot': 'Immediate (Next 2 Hours)',
+        'lat': 20.9320,
+        'lng': 77.7523,
+        'distance_km': 2.4,
+        'created_at': '2026-12-13T00:00:00Z',
+      });
+
+      expect(dto.id, '00000000-0000-0000-0000-000000000099');
+      expect(dto.customerName, isNull);
+      expect(dto.categories, isEmpty);
+      expect(dto.photoUrls, ['https://example.com/p1.jpg']);
+      expect(dto.citizenPhone, '+919820055555');
+      expect(dto.latitude, closeTo(20.9320, 0.0001));
+      expect(dto.longitude, closeTo(77.7523, 0.0001));
+      expect(dto.estimatedDistanceKm, closeTo(2.4, 0.01));
+    });
   });
 }

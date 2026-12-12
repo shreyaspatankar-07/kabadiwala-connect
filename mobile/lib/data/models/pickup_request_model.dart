@@ -34,6 +34,12 @@ class PickupRequestDto {
     required this.createdAt,
   });
 
+  static double? _toDouble(dynamic val) {
+    if (val == null) return null;
+    if (val is num) return val.toDouble();
+    return double.tryParse(val.toString());
+  }
+
   factory PickupRequestDto.fromJson(Map<String, dynamic> json) {
     return PickupRequestDto(
       id: json['id']?.toString() ?? '',
@@ -42,22 +48,21 @@ class PickupRequestDto {
           '',
       status: json['status']?.toString() ?? 'CREATED',
       categories: (json['categories'] as List<dynamic>?)
-              ?.map((e) => e.toString())
+              ?.where((e) => e != null)
+              .map((e) => e.toString())
               .toList() ??
-          [],
+          const [],
       photoUrls: (json['photo_urls'] as List<dynamic>?)
-              ?.map((e) => e.toString())
+              ?.where((e) => e != null)
+              .map((e) => e.toString())
               .toList() ??
-          [],
+          const [],
       addressText:
           json['address_text']?.toString() ?? json['addressText']?.toString(),
-      latitude: (json['latitude'] as num?)?.toDouble() ??
-          (json['lat'] as num?)?.toDouble() ??
-          0.0,
-      longitude: (json['longitude'] as num?)?.toDouble() ??
-          (json['lng'] as num?)?.toDouble() ??
-          0.0,
-      estimatedDistanceKm: (json['estimated_distance_km'] as num?)?.toDouble(),
+      latitude: _toDouble(json['latitude']) ?? _toDouble(json['lat']) ?? 0.0,
+      longitude: _toDouble(json['longitude']) ?? _toDouble(json['lng']) ?? 0.0,
+      estimatedDistanceKm:
+          _toDouble(json['estimated_distance_km']) ?? _toDouble(json['distance_km']),
       assignedCollectorId: json['assigned_collector_id']?.toString(),
       citizenPhone:
           json['citizen_phone']?.toString() ?? json['phone']?.toString(),
