@@ -44,7 +44,6 @@ class PickupAlertDialog extends StatelessWidget {
     bool launched = await nav.launchTurnByTurnNavigation(
       latitude: pickup.latitude,
       longitude: pickup.longitude,
-      destinationLabel: pickup.addressText,
     );
 
     if (!launched) {
