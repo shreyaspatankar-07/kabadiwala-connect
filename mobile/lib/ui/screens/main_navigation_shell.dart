@@ -961,6 +961,9 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
               audioService: widget.audioService,
               locale: locale,
               onAccept: () async {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).hideCurrentSnackBar();
+                }
                 await _markPickupHandled(dialogPickup);
                 await notifier.acceptPickup(dialogPickup);
                 setDialogState(() {
@@ -985,17 +988,20 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
                 });
               },
               onDecline: () async {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).hideCurrentSnackBar();
+                }
                 await _markPickupHandled(dialogPickup);
-                notifier.dismissAlert(dialogPickup.id);
+                await notifier.declinePickup(dialogPickup);
                 if (dialogCtx.mounted) Navigator.pop(dialogCtx);
-                widget.audioService.speak(
+                unawaited(widget.audioService.speak(
                   locale == 'mr'
                       ? 'पिकअप नाकारले आहे.'
                       : (locale == 'hi'
                           ? 'पिकअप अस्वीकार किया गया।'
                           : 'Pickup declined.'),
                   localeOverride: locale,
-                );
+                ));
               },
               onArrived: () async {
                 await _markPickupHandled(dialogPickup);

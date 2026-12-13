@@ -189,9 +189,8 @@ class LotsService:
             logger.info("[lots] lot_id already exists=%s — skipping broadcast", lot_id)
             return cls._to_response(existing_tx)
 
-        # 4. Create new transaction
+        # 4. Create new transaction (starts as LISTED; requires explicit recycler Accept)
         pt = WKTElement(f"POINT({data.collection_lng} {data.collection_lat})", srid=4326)
-        initial_status = TransactionStatus.MATCHED if data.recycler_id else TransactionStatus.LISTED
         lot = Transaction(
             lot_id=lot_id,
             collector_id=collector_id,
@@ -201,7 +200,7 @@ class LotsService:
             quoted_price=data.quoted_price,
             collection_location=pt,
             created_at=created_dt,
-            transaction_status=initial_status,
+            transaction_status=TransactionStatus.LISTED,
             payment_status=PaymentStatus.PENDING,
         )
         db.add(lot)
@@ -355,7 +354,12 @@ class LotsService:
         if not t:
             raise NotFoundError("Lot", lot_id)
 
-        t.transaction_status = TransactionStatus(data.transaction_status)
+        mapped_status = (
+            TransactionStatus.MATCHED
+            if data.transaction_status == "accepted"
+            else TransactionStatus(data.transaction_status)
+        )
+        t.transaction_status = mapped_status
         if data.final_price is not None:
             t.final_price = data.final_price
         if data.recycler_id is not None:

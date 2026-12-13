@@ -401,6 +401,43 @@ class OfflineHandoverService {
     return false;
   }
 
+  /// Polls backend for the latest recycler/collector confirmation state of [handoverRefNo].
+  Future<Map<String, dynamic>?> fetchRemoteHandoverStatus(String handoverRefNo) async {
+    final cleanCode = handoverRefNo.trim().toUpperCase();
+    final urlsToTry = [AppConfig.apiBaseUrl, ...AppConfig.candidateUrls];
+    final headers = await SessionService.getAuthHeaders();
+
+    for (final base in urlsToTry.toSet()) {
+      for (final path in ['verify/$cleanCode', 'handover/lookup/$cleanCode']) {
+        try {
+          final res = await http
+              .get(Uri.parse('$base/$path'), headers: headers)
+              .timeout(const Duration(seconds: 10));
+          if (res.statusCode == 200) {
+            final data = jsonDecode(res.body) as Map<String, dynamic>;
+            final lotId = data['lot_id']?.toString();
+            final recyclerConfirmed = data['recycler_confirmed'] == true;
+            final finalPrice = (data['final_price'] as num?)?.toDouble();
+            if (lotId != null && lotId.isNotEmpty) {
+              await (_db.update(_db.localTransactions)
+                    ..where((t) => t.lotId.equals(lotId)))
+                  .write(
+                LocalTransactionsCompanion(
+                  recyclerConfirmed: Value(recyclerConfirmed),
+                  finalPrice: finalPrice != null
+                      ? Value(finalPrice)
+                      : const Value.absent(),
+                ),
+              );
+            }
+            return data;
+          }
+        } catch (_) {}
+      }
+    }
+    return null;
+  }
+
   /// Collector confirms handover verification & payment received -> Double Confirmed / Settled.
   Future<bool> collectorConfirmSettlement(String lotId) async {
     await (_db.update(_db.localTransactions)..where((t) => t.lotId.equals(lotId)))

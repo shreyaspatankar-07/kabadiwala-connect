@@ -47,6 +47,7 @@ class NavigationService {
   Future<bool> launchTurnByTurnNavigation({
     required double latitude,
     required double longitude,
+    String? addressText,
   }) async {
     // Guard: do not attempt any URL launch when device is offline.
     if (!await _isOnline()) {
@@ -54,18 +55,39 @@ class NavigationService {
       return false;
     }
 
-    // 1. Android turn-by-turn intent (Google Maps or any navigation app)
-    final navUri = Uri.parse('google.navigation:q=$latitude,$longitude');
-    try {
-      if (await canLaunchUrl(navUri)) {
-        return await launchUrl(navUri, mode: LaunchMode.externalApplication);
+    final hasValidCoords = latitude.abs() >= 0.001 || longitude.abs() >= 0.001;
+    final trimmedAddr = addressText?.trim() ?? '';
+    final destinationParam = hasValidCoords
+        ? '$latitude,$longitude'
+        : Uri.encodeComponent(trimmedAddr.isNotEmpty ? trimmedAddr : 'Maharashtra, India');
+
+    // 1. HTTPS Google Maps Directions URL (works reliably with coordinates or address)
+    final webDirUri = Uri.parse(
+      'https://www.google.com/maps/dir/?api=1&destination=$destinationParam&travelmode=driving',
+    );
+
+    if (hasValidCoords) {
+      final navUri = Uri.parse('google.navigation:q=$latitude,$longitude');
+      try {
+        if (await canLaunchUrl(navUri)) {
+          return await launchUrl(navUri, mode: LaunchMode.externalApplication);
+        }
+      } catch (e) {
+        debugPrint('[NavigationService] google.navigation intent failed: $e');
       }
-    } catch (e) {
-      debugPrint('[NavigationService] google.navigation intent failed: $e');
     }
 
-    // 2. Generic geo: URI fallback
-    final geoUri = Uri.parse('geo:$latitude,$longitude?q=$latitude,$longitude');
+    try {
+      if (await launchUrl(webDirUri, mode: LaunchMode.externalApplication)) {
+        return true;
+      }
+    } catch (e) {
+      debugPrint('[NavigationService] web maps launch failed: $e');
+    }
+
+    final geoUri = hasValidCoords
+        ? Uri.parse('geo:$latitude,$longitude?q=$latitude,$longitude')
+        : Uri.parse('geo:0,0?q=$destinationParam');
     try {
       if (await canLaunchUrl(geoUri)) {
         return await launchUrl(geoUri, mode: LaunchMode.externalApplication);
@@ -74,15 +96,6 @@ class NavigationService {
       debugPrint('[NavigationService] geo: URI fallback failed: $e');
     }
 
-    // 3. HTTPS web fallback (browser-based)
-    final webUri = Uri.parse(
-      'https://www.google.com/maps/dir/?api=1&destination=$latitude,$longitude',
-    );
-    try {
-      return await launchUrl(webUri, mode: LaunchMode.externalApplication);
-    } catch (e) {
-      debugPrint('[NavigationService] web maps fallback failed: $e');
-      return false;
-    }
+    return false;
   }
 }

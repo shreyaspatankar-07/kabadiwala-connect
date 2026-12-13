@@ -339,6 +339,18 @@ async def accept_pickup(
 
 
 @router.post(
+    "/{request_id}/decline",
+    summary="Collector declines a pickup request locally without blocking other collectors",
+)
+async def decline_pickup(
+    request_id: str,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    current_user: Annotated[User | None, Depends(get_optional_current_user)] = None,
+) -> dict[str, str]:
+    return {"status": "declined", "request_id": request_id}
+
+
+@router.post(
     "/{request_id}/arrived",
     response_model=PickupResponseSchema,
     summary="Mark collector arrival at citizen doorstep",
@@ -373,6 +385,18 @@ async def mark_arrived(
     await db.refresh(pickup)
 
     return _to_response_dto(pickup)
+
+
+@router.post(
+    "/{request_id}/decline",
+    summary="Collector declines a pickup request locally without blocking other collectors",
+)
+async def decline_pickup(
+    request_id: str,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    current_user: Annotated[User | None, Depends(get_optional_current_user)] = None,
+) -> dict[str, str]:
+    return {"status": "declined", "request_id": request_id}
 
 
 @router.post(
@@ -411,6 +435,18 @@ async def complete_pickup(
     await db.refresh(pickup)
 
     return _to_response_dto(pickup)
+
+
+@router.post(
+    "/{request_id}/decline",
+    summary="Collector declines a pickup request locally without blocking other collectors",
+)
+async def decline_pickup(
+    request_id: str,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    current_user: Annotated[User | None, Depends(get_optional_current_user)] = None,
+) -> dict[str, str]:
+    return {"status": "declined", "request_id": request_id}
 
 
 @router.get(

@@ -57,7 +57,7 @@ class LotCreate(BaseModel):
 class LotStatusUpdate(BaseModel):
     transaction_status: str = Field(
         ...,
-        pattern=r"^(draft|listed|matched|handover_pending|handed_over|confirmed|disputed|cancelled)$",
+        pattern=r"^(draft|listed|matched|accepted|handover_pending|handed_over|confirmed|disputed|cancelled)$",
     )
     final_price: float | None = None
     recycler_id: str | None = None

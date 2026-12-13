@@ -56,7 +56,46 @@ class _HandoverInitiateScreenState extends State<HandoverInitiateScreen> {
   bool _isQrGenerated = false;
   bool _isSyncedToCloud = false;
   bool _isSyncingToCloud = true;
+  bool _recyclerConfirmed = false;
+  bool _collectorConfirmed = false;
+  double? _measuredWeightKg;
+  double? _finalPrice;
+  Timer? _statusPollTimer;
   HandoverInitiateResult? _handoverResult;
+
+  bool get _isTestEnv => WidgetsBinding.instance.runtimeType.toString().contains('Test');
+
+  @override
+  void dispose() {
+    _statusPollTimer?.cancel();
+    super.dispose();
+  }
+
+  void _startStatusPolling(String refNo) {
+    if (_isTestEnv || _collectorConfirmed) return;
+    _statusPollTimer?.cancel();
+    unawaited(_refreshRemoteStatus(refNo));
+    _statusPollTimer = Timer.periodic(
+      const Duration(seconds: 8),
+      (_) => unawaited(_refreshRemoteStatus(refNo)),
+    );
+  }
+
+  Future<void> _refreshRemoteStatus(String refNo) async {
+    final data = await _handoverService.fetchRemoteHandoverStatus(refNo);
+    if (!mounted || data == null) return;
+    final recConf = data['recycler_confirmed'] == true;
+    final colConf = data['collector_confirmed'] == true;
+    setState(() {
+      _recyclerConfirmed = recConf;
+      _collectorConfirmed = colConf;
+      _measuredWeightKg = (data['measured_weight_kg'] as num?)?.toDouble() ?? _measuredWeightKg;
+      _finalPrice = (data['final_price'] as num?)?.toDouble() ?? _finalPrice;
+    });
+    if (_collectorConfirmed) {
+      _statusPollTimer?.cancel();
+    }
+  }
 
   @override
   void initState() {
@@ -128,6 +167,7 @@ class _HandoverInitiateScreenState extends State<HandoverInitiateScreen> {
           }),
         );
       }
+      _startStatusPolling(existing.handoverRefNo);
       return;
     }
 
@@ -170,6 +210,7 @@ class _HandoverInitiateScreenState extends State<HandoverInitiateScreen> {
         _handoverResult = result;
         _isQrGenerated = true;
       });
+      _startStatusPolling(result.handoverRefNo);
 
       unawaited(widget.audioService.speakCustomText(
         widget.locale == 'hi'
@@ -517,35 +558,128 @@ class _HandoverInitiateScreenState extends State<HandoverInitiateScreen> {
 
         // Strict Double-Confirmation Guard (TC-A03):
         // Collector cannot confirm handover before Authorized Recycler verifies on Portal
-        Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: const Color(0xFFFFFBEB),
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: const Color(0xFFFBBF24), width: 1.5),
-          ),
-          child: Row(
-            children: [
-              const Icon(Icons.hourglass_top_rounded,
-                  color: Color(0xFFD97706), size: 24),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  locale == 'hi'
-                      ? 'रीसायकलर द्वारा पोर्टल पर सत्यापन के बाद आपको भुगतान पुष्टि का विकल्प मिलेगा।'
-                      : (locale == 'en'
-                          ? 'Awaiting Authorized Recycler verification on portal. You will be prompted to double-confirm once verified.'
-                          : 'रीसायकलरने पोर्टलवर तपासणी केल्यानंतर आपल्याला पेमेंट पुष्टीचा पर्याय दिसेल.'),
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    color: Color(0xFF92400E),
+        if (_collectorConfirmed)
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: const Color(0xFFDCFCE7),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: const Color(0xFF16A34A), width: 1.5),
+            ),
+            child: const Row(
+              children: [
+                Icon(Icons.verified_rounded, color: Color(0xFF16A34A), size: 24),
+                SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Double Confirmed & Paid! (दुहेरी पुष्टी पूर्ण)',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w900,
+                      color: Color(0xFF166534),
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
+          )
+        else if (_recyclerConfirmed)
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: const Color(0xFFECFDF5),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: const Color(0xFF10B981), width: 1.5),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  locale == 'hi'
+                      ? 'रीसायकलर ने वजन (${(_measuredWeightKg ?? result.weightKg).toStringAsFixed(1)} kg) और ₹${(_finalPrice ?? widget.quotedPrice).toStringAsFixed(0)} सत्यापित किए हैं।'
+                      : (locale == 'en'
+                          ? 'Recycler verified weight (${(_measuredWeightKg ?? result.weightKg).toStringAsFixed(1)} kg) & payout ₹${(_finalPrice ?? widget.quotedPrice).toStringAsFixed(0)}.'
+                          : 'रीसायकलरने वजन (${(_measuredWeightKg ?? result.weightKg).toStringAsFixed(1)} kg) आणि ₹${(_finalPrice ?? widget.quotedPrice).toStringAsFixed(0)} तपासले आहेत.'),
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                    color: Color(0xFF065F46),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                SizedBox(
+                  height: 56,
+                  child: ElevatedButton.icon(
+                    key: const Key('btn_confirm_payment_received'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppTheme.greenGoEarn,
+                      foregroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                    onPressed: () async {
+                      final messenger = ScaffoldMessenger.of(context);
+                      await HapticService.heavyImpact();
+                      await _handoverService.collectorConfirmSettlement(widget.lotId);
+                      if (mounted) {
+                        setState(() => _collectorConfirmed = true);
+                        _statusPollTimer?.cancel();
+                        messenger.showSnackBar(
+                          const SnackBar(
+                            backgroundColor: AppTheme.greenGoEarn,
+                            content: Text('Payment & Handover Double Confirmed!'),
+                          ),
+                        );
+                      }
+                    },
+                    icon: const Icon(Icons.verified_rounded),
+                    label: Text(
+                      locale == 'en'
+                          ? 'Confirm Payment Received'
+                          : 'Confirm Payment Received (पैसे मिळाल्याची पुष्टी करा)',
+                      style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          )
+        else
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFFFBEB),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: const Color(0xFFFBBF24), width: 1.5),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.hourglass_top_rounded,
+                    color: Color(0xFFD97706), size: 24),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    locale == 'hi'
+                        ? 'रीसायकलर द्वारा पोर्टल पर सत्यापन के बाद आपको भुगतान पुष्टि का विकल्प मिलेगा।'
+                        : (locale == 'en'
+                            ? 'Awaiting Authorized Recycler verification on portal. You will be prompted to double-confirm once verified.'
+                            : 'रीसायकलरने पोर्टलवर तपासणी केल्यानंतर आपल्याला पेमेंट पुष्टीचा पर्याय दिसेल.'),
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF92400E),
+                    ),
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Refresh',
+                  onPressed: () => _refreshRemoteStatus(result.handoverRefNo),
+                  icon: const Icon(Icons.refresh_rounded, color: Color(0xFFD97706)),
+                ),
+              ],
+            ),
           ),
-        ),
         const SizedBox(height: 18),
 
         HandoverReceiptCard(

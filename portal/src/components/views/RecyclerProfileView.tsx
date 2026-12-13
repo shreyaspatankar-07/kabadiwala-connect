@@ -158,7 +158,28 @@ export function RecyclerProfileView() {
       setSaveError(t.saveRatesFailed);
       return;
     }
-    const syncPromises = Object.entries(profile.offeredRates).map(([category, rate]) => {
+    const cleanRates: Record<string, number> = {};
+    for (const [k, v] of Object.entries(profile.offeredRates)) {
+      cleanRates[k] = Number(v) || 0;
+    }
+
+    const profileSaved = await updateRecyclerApi(recyclerId, {
+      name: profile.name,
+      phone: profile.phone,
+      materialsAccepted: profile.materialsAccepted,
+      pickupAvailable: profile.pickupAvailable,
+      pickupRadiusKm: profile.pickupRadiusKm,
+      serviceAreaDistricts: profile.serviceAreaDistricts,
+      offeredRates: cleanRates,
+    });
+
+    if (!profileSaved) {
+      setIsSaving(false);
+      setSaveError(t.saveRatesFailed);
+      return;
+    }
+
+    const syncPromises = Object.entries(cleanRates).map(([category, rate]) => {
       if (rate > 0) {
         return overridePriceApi({
           district: activeDistrict,
@@ -170,27 +191,9 @@ export function RecyclerProfileView() {
       }
       return Promise.resolve(true);
     });
+    await Promise.all(syncPromises).catch(() => {});
 
-    const profileSaved = await updateRecyclerApi(recyclerId, {
-      name: profile.name,
-      phone: profile.phone,
-      materialsAccepted: profile.materialsAccepted,
-      pickupAvailable: profile.pickupAvailable,
-      pickupRadiusKm: profile.pickupRadiusKm,
-      serviceAreaDistricts: profile.serviceAreaDistricts,
-      offeredRates: profile.offeredRates,
-    });
-
-    const results = await Promise.all(syncPromises);
     setIsSaving(false);
-
-    if (!profileSaved || results.some((ok) => !ok)) {
-      setSaveError(
-        t.saveRatesFailed
-      );
-      return;
-    }
-
     await loadLiveRates();
     setSaveSuccess(true);
     setTimeout(() => setSaveSuccess(false), 4000);

@@ -6,6 +6,7 @@ from geoalchemy2.elements import WKTElement
 from geoalchemy2.shape import to_shape
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm.attributes import flag_modified
 
 from app.core.errors import NotFoundError
 from app.matching.scoring import haversine_distance_km
@@ -108,17 +109,20 @@ class RecyclersService:
         if data.name is not None:
             r.name = data.name
         if data.materials_accepted is not None:
-            r.materials_accepted = data.materials_accepted
+            r.materials_accepted = list(data.materials_accepted)
+            flag_modified(r, "materials_accepted")
         if data.phone is not None:
             r.phone = data.phone
         if data.offered_rates is not None:
-            r.offered_rates = data.offered_rates
+            r.offered_rates = {str(k): float(v) for k, v in data.offered_rates.items()}
+            flag_modified(r, "offered_rates")
         if data.pickup_available is not None:
             r.pickup_available = data.pickup_available
         if data.pickup_radius_km is not None:
             r.pickup_radius_km = data.pickup_radius_km
         if data.service_area is not None:
-            r.service_area = data.service_area
+            r.service_area = dict(data.service_area)
+            flag_modified(r, "service_area")
 
         await db.commit()
         await db.refresh(r)

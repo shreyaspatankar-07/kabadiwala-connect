@@ -41,16 +41,19 @@ class PickupAlertDialog extends StatelessWidget {
 
   Future<void> _openGoogleMaps(BuildContext context) async {
     final nav = navigationService ?? NavigationService();
+    final hasValidCoords =
+        pickup.latitude.abs() >= 0.001 || pickup.longitude.abs() >= 0.001;
     bool launched = await nav.launchTurnByTurnNavigation(
       latitude: pickup.latitude,
       longitude: pickup.longitude,
+      addressText: pickup.addressText,
     );
 
     if (!launched) {
       // Fallback: open Google Maps directions URL directly in external browser/Maps app
-      final destination = (pickup.latitude != 0.0 || pickup.longitude != 0.0)
+      final destination = hasValidCoords
           ? '${pickup.latitude},${pickup.longitude}'
-          : Uri.encodeComponent(pickup.addressText ?? 'Mumbai, Maharashtra');
+          : Uri.encodeComponent(pickup.addressText ?? 'Maharashtra, India');
       final webDirUri = Uri.parse(
         'https://www.google.com/maps/dir/?api=1&destination=$destination&travelmode=driving',
       );

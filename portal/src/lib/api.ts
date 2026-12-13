@@ -109,10 +109,15 @@ export async function fetchLiveLots(): Promise<MatchedLot[]> {
       const quoted = Number(item.quoted_price) || 500;
 
       let status: MatchedLot["status"] = "matched";
-      if (item.transaction_status === "accepted") status = "accepted";
-      else if (item.transaction_status === "handover_pending") status = "handover_pending";
-      else if (item.transaction_status === "handed_over" || item.transaction_status === "confirmed") status = "handed_over";
-      else if (item.transaction_status === "cancelled") status = "declined";
+      if (item.transaction_status === "matched" || item.transaction_status === "accepted") {
+        status = "accepted";
+      } else if (item.transaction_status === "handover_pending") {
+        status = "handover_pending";
+      } else if (item.transaction_status === "handed_over" || item.transaction_status === "confirmed") {
+        status = "handed_over";
+      } else if (item.transaction_status === "cancelled") {
+        status = "declined";
+      }
 
       return {
         id: item.lot_id,

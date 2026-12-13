@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/audio/audio_service.dart';
 import '../../core/auth/session_service.dart';
 import '../../core/config/app_config.dart';
@@ -50,6 +51,8 @@ class PickupDispatchNotifier extends StateNotifier<PickupDispatchState> {
   final http.Client _client;
   final AudioFeedbackService _audioService;
   final Set<String> _knownPickupIds = <String>{};
+  static const String _handledPrefsKey = 'handled_pickup_keys';
+  bool _prefsLoaded = false;
 
   static List<String> get _urlsToTry => AppConfig.candidateUrls;
 
@@ -62,6 +65,43 @@ class PickupDispatchNotifier extends StateNotifier<PickupDispatchState> {
         _audioService = audioService ?? AudioFeedbackService(),
         super(const PickupDispatchState());
 
+  Future<void> _ensureHandledLoaded() async {
+    if (_prefsLoaded) return;
+    _prefsLoaded = true;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getStringList(_handledPrefsKey) ?? const <String>[];
+      if (saved.isNotEmpty) {
+        _knownPickupIds.addAll(saved);
+        state = state.copyWith(
+          dismissedPickupIds: {...state.dismissedPickupIds, ...saved},
+        );
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _persistHandledKeys(Iterable<String> keys) async {
+    final cleaned = keys.where((k) => k.isNotEmpty).toSet();
+    if (cleaned.isEmpty) return;
+    _knownPickupIds.addAll(cleaned);
+    final updated = {...state.dismissedPickupIds, ...cleaned};
+    state = state.copyWith(dismissedPickupIds: updated, clearLatestNewPickup: true);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(_handledPrefsKey, updated.toList());
+    } catch (_) {}
+  }
+
+  bool _isHandled(PickupRequestDto p) {
+    if (state.dismissedPickupIds.contains(p.id)) return true;
+    if (p.publicCode.isNotEmpty && state.dismissedPickupIds.contains(p.publicCode)) {
+      return true;
+    }
+    if (state.activePickup?.id == p.id) return true;
+    final st = p.status.toUpperCase();
+    return st != 'CREATED' && st != 'DISPATCHED';
+  }
+
   /// Polls or fetches incoming citizen pickups from /pickups (with /pickup/nearby fallback)
   Future<List<PickupRequestDto>> fetchNearbyPickups({
     required double lat,
@@ -69,6 +109,7 @@ class PickupDispatchNotifier extends StateNotifier<PickupDispatchState> {
     double radiusMeters = 25000.0,
     bool playAudioAlert = true,
   }) async {
+    await _ensureHandledLoaded();
     state = state.copyWith(isLoading: true, clearLatestNewPickup: true);
 
     for (final base in _urlsToTry) {
@@ -89,7 +130,7 @@ class PickupDispatchNotifier extends StateNotifier<PickupDispatchState> {
             final items = data
                 .map((json) =>
                     PickupRequestDto.fromJson(json as Map<String, dynamic>))
-                .where((p) => !state.dismissedPickupIds.contains(p.id))
+                .where((p) => !_isHandled(p))
                 .toList();
 
             // Sort newest CREATED requests to the top
@@ -133,6 +174,7 @@ class PickupDispatchNotifier extends StateNotifier<PickupDispatchState> {
   /// Collector accepts a pickup request
   Future<bool> acceptPickup(PickupRequestDto pickup) async {
     state = state.copyWith(isLoading: true);
+    await _persistHandledKeys([pickup.id, pickup.publicCode]);
 
     for (final base in _urlsToTry) {
       try {
@@ -140,7 +182,7 @@ class PickupDispatchNotifier extends StateNotifier<PickupDispatchState> {
         final uri = Uri.parse('$base/pickup/${pickup.id}/accept');
         final response = await _client
             .post(uri, headers: headers)
-            .timeout(const Duration(seconds: 4));
+            .timeout(const Duration(seconds: 15));
 
         if (response.statusCode == 200) {
           final updated = PickupRequestDto.fromJson(jsonDecode(response.body));
@@ -150,6 +192,7 @@ class PickupDispatchNotifier extends StateNotifier<PickupDispatchState> {
           state = state.copyWith(
             activePickup: updated,
             nearbyPickups: remaining,
+            clearLatestNewPickup: true,
             isLoading: false,
           );
 
@@ -192,6 +235,26 @@ class PickupDispatchNotifier extends StateNotifier<PickupDispatchState> {
     return true;
   }
 
+  /// Collector declines a pickup request and persists dismissal across polls/restarts.
+  Future<void> declinePickup(PickupRequestDto pickup) async {
+    await _persistHandledKeys([pickup.id, pickup.publicCode]);
+    final remaining =
+        state.nearbyPickups.where((p) => p.id != pickup.id).toList();
+    state = state.copyWith(
+      nearbyPickups: remaining,
+      clearLatestNewPickup: true,
+    );
+    for (final base in _urlsToTry) {
+      try {
+        final headers = await SessionService.getAuthHeaders();
+        await _client
+            .post(Uri.parse('$base/pickup/${pickup.id}/decline'), headers: headers)
+            .timeout(const Duration(seconds: 8));
+        break;
+      } catch (_) {}
+    }
+  }
+
   /// Ingests an incoming Supabase Realtime `postgres_changes` record for `pickup_requests`.
   PickupRequestDto? ingestRealtimeRecord(Map<String, dynamic> record) {
     final dto = PickupRequestDto.fromJson(record);
@@ -199,7 +262,7 @@ class PickupDispatchNotifier extends StateNotifier<PickupDispatchState> {
 
     final statusUpper = dto.status.toUpperCase();
     if (statusUpper == 'CREATED' || statusUpper == 'DISPATCHED') {
-      if (state.dismissedPickupIds.contains(dto.id)) return null;
+      if (_isHandled(dto)) return null;
       final updatedList = [
         dto,
         ...state.nearbyPickups.where((p) => p.id != dto.id),

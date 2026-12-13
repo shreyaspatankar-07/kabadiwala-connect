@@ -181,7 +181,7 @@ class HandoverService:
 
         updates immutable hash chain, and records financial ledger credit.
         """
-        target_ref_no = data.handover_ref_no
+        target_ref_no = data.handover_ref_no.strip().upper() if data.handover_ref_no else None
 
         # 1. If scanned QR payload is provided, verify HMAC signature first
         if data.qr_payload:
@@ -208,11 +208,16 @@ class HandoverService:
                 code="MISSING_HANDOVER_IDENTIFIER",
             )
 
-        # 2. Look up Traceability record
-        trace_res = await db.execute(select(Traceability).where(Traceability.handover_ref_no == target_ref_no))
+        # 2. Look up Traceability record (case-insensitive)
+        from sqlalchemy import func
+
+        clean_ref = target_ref_no.strip().upper()
+        trace_res = await db.execute(
+            select(Traceability).where(func.upper(Traceability.handover_ref_no) == clean_ref)
+        )
         traceability = trace_res.scalar_one_or_none()
         if not traceability:
-            raise NotFoundError("Handover Record", target_ref_no)
+            raise NotFoundError("Handover Record", clean_ref)
 
         # 3. Replay attack check: cannot confirm an already confirmed handover
         if traceability.recycler_confirmation:

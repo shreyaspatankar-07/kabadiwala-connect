@@ -151,6 +151,28 @@ async def create_recycler(
 
 
 @router.put(
+    "/me",
+    response_model=RecyclerResponse,
+    dependencies=[Depends(require_role(["admin", "recycler"]))],
+    summary="Update authenticated recycler profile & rate card",
+)
+async def update_my_recycler_profile(
+    data: RecyclerUpdate,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    current_user: Annotated[User, Depends(get_current_user)],
+):
+    if not current_user.recycler_id:
+        raise ForbiddenError("Account is not linked to a recycler facility.")
+    return await RecyclersService.update_recycler(current_user.recycler_id, data, db)
+
+
+@router.put(
+    "/{recycler_id}/rate-card",
+    response_model=RecyclerResponse,
+    dependencies=[Depends(require_role(["admin", "recycler"]))],
+    summary="Update recycler rate card & accepted materials",
+)
+@router.put(
     "/{recycler_id}",
     response_model=RecyclerResponse,
     dependencies=[Depends(require_role(["admin", "recycler"]))],
