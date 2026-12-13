@@ -6536,6 +6536,807 @@ class LocalMLSamplesCompanion extends UpdateCompanion<LocalMLSample> {
   }
 }
 
+class $CollectedPickupsTable extends CollectedPickups
+    with TableInfo<$CollectedPickupsTable, CollectedPickup> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $CollectedPickupsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+      'id', aliasedName, false,
+      type: DriftSqlType.string, requiredDuringInsert: true);
+  static const VerificationMeta _publicCodeMeta =
+      const VerificationMeta('publicCode');
+  @override
+  late final GeneratedColumn<String> publicCode = GeneratedColumn<String>(
+      'public_code', aliasedName, false,
+      type: DriftSqlType.string, requiredDuringInsert: true);
+  static const VerificationMeta _collectorIdMeta =
+      const VerificationMeta('collectorId');
+  @override
+  late final GeneratedColumn<String> collectorId = GeneratedColumn<String>(
+      'collector_id', aliasedName, false,
+      type: DriftSqlType.string, requiredDuringInsert: true);
+  static const VerificationMeta _customerNameMeta =
+      const VerificationMeta('customerName');
+  @override
+  late final GeneratedColumn<String> customerName = GeneratedColumn<String>(
+      'customer_name', aliasedName, true,
+      type: DriftSqlType.string, requiredDuringInsert: false);
+  static const VerificationMeta _citizenPhoneMeta =
+      const VerificationMeta('citizenPhone');
+  @override
+  late final GeneratedColumn<String> citizenPhone = GeneratedColumn<String>(
+      'citizen_phone', aliasedName, true,
+      type: DriftSqlType.string, requiredDuringInsert: false);
+  static const VerificationMeta _addressTextMeta =
+      const VerificationMeta('addressText');
+  @override
+  late final GeneratedColumn<String> addressText = GeneratedColumn<String>(
+      'address_text', aliasedName, true,
+      type: DriftSqlType.string, requiredDuringInsert: false);
+  static const VerificationMeta _latitudeMeta =
+      const VerificationMeta('latitude');
+  @override
+  late final GeneratedColumn<double> latitude = GeneratedColumn<double>(
+      'latitude', aliasedName, false,
+      type: DriftSqlType.double, requiredDuringInsert: true);
+  static const VerificationMeta _longitudeMeta =
+      const VerificationMeta('longitude');
+  @override
+  late final GeneratedColumn<double> longitude = GeneratedColumn<double>(
+      'longitude', aliasedName, false,
+      type: DriftSqlType.double, requiredDuringInsert: true);
+  static const VerificationMeta _photoUrlsJsonMeta =
+      const VerificationMeta('photoUrlsJson');
+  @override
+  late final GeneratedColumn<String> photoUrlsJson = GeneratedColumn<String>(
+      'photo_urls_json', aliasedName, false,
+      type: DriftSqlType.string, requiredDuringInsert: true);
+  static const VerificationMeta _categoriesJsonMeta =
+      const VerificationMeta('categoriesJson');
+  @override
+  late final GeneratedColumn<String> categoriesJson = GeneratedColumn<String>(
+      'categories_json', aliasedName, false,
+      type: DriftSqlType.string, requiredDuringInsert: true);
+  static const VerificationMeta _primaryCategoryMeta =
+      const VerificationMeta('primaryCategory');
+  @override
+  late final GeneratedColumn<String> primaryCategory = GeneratedColumn<String>(
+      'primary_category', aliasedName, false,
+      type: DriftSqlType.string, requiredDuringInsert: true);
+  static const VerificationMeta _weightCategoryMeta =
+      const VerificationMeta('weightCategory');
+  @override
+  late final GeneratedColumn<String> weightCategory = GeneratedColumn<String>(
+      'weight_category', aliasedName, true,
+      type: DriftSqlType.string, requiredDuringInsert: false);
+  static const VerificationMeta _collectedWeightKgMeta =
+      const VerificationMeta('collectedWeightKg');
+  @override
+  late final GeneratedColumn<double> collectedWeightKg =
+      GeneratedColumn<double>('collected_weight_kg', aliasedName, true,
+          type: DriftSqlType.double, requiredDuringInsert: false);
+  static const VerificationMeta _statusMeta = const VerificationMeta('status');
+  @override
+  late final GeneratedColumn<String> status = GeneratedColumn<String>(
+      'status', aliasedName, false,
+      type: DriftSqlType.string,
+      requiredDuringInsert: false,
+      defaultValue: const Constant('in_possession'));
+  static const VerificationMeta _linkedLotIdMeta =
+      const VerificationMeta('linkedLotId');
+  @override
+  late final GeneratedColumn<String> linkedLotId = GeneratedColumn<String>(
+      'linked_lot_id', aliasedName, true,
+      type: DriftSqlType.string, requiredDuringInsert: false);
+  static const VerificationMeta _collectedAtMeta =
+      const VerificationMeta('collectedAt');
+  @override
+  late final GeneratedColumn<DateTime> collectedAt = GeneratedColumn<DateTime>(
+      'collected_at', aliasedName, false,
+      type: DriftSqlType.dateTime, requiredDuringInsert: true);
+  @override
+  List<GeneratedColumn> get $columns => [
+        id,
+        publicCode,
+        collectorId,
+        customerName,
+        citizenPhone,
+        addressText,
+        latitude,
+        longitude,
+        photoUrlsJson,
+        categoriesJson,
+        primaryCategory,
+        weightCategory,
+        collectedWeightKg,
+        status,
+        linkedLotId,
+        collectedAt
+      ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'collected_pickups';
+  @override
+  VerificationContext validateIntegrity(Insertable<CollectedPickup> instance,
+      {bool isInserting = false}) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('public_code')) {
+      context.handle(
+          _publicCodeMeta,
+          publicCode.isAcceptableOrUnknown(
+              data['public_code']!, _publicCodeMeta));
+    } else if (isInserting) {
+      context.missing(_publicCodeMeta);
+    }
+    if (data.containsKey('collector_id')) {
+      context.handle(
+          _collectorIdMeta,
+          collectorId.isAcceptableOrUnknown(
+              data['collector_id']!, _collectorIdMeta));
+    } else if (isInserting) {
+      context.missing(_collectorIdMeta);
+    }
+    if (data.containsKey('customer_name')) {
+      context.handle(
+          _customerNameMeta,
+          customerName.isAcceptableOrUnknown(
+              data['customer_name']!, _customerNameMeta));
+    }
+    if (data.containsKey('citizen_phone')) {
+      context.handle(
+          _citizenPhoneMeta,
+          citizenPhone.isAcceptableOrUnknown(
+              data['citizen_phone']!, _citizenPhoneMeta));
+    }
+    if (data.containsKey('address_text')) {
+      context.handle(
+          _addressTextMeta,
+          addressText.isAcceptableOrUnknown(
+              data['address_text']!, _addressTextMeta));
+    }
+    if (data.containsKey('latitude')) {
+      context.handle(_latitudeMeta,
+          latitude.isAcceptableOrUnknown(data['latitude']!, _latitudeMeta));
+    } else if (isInserting) {
+      context.missing(_latitudeMeta);
+    }
+    if (data.containsKey('longitude')) {
+      context.handle(_longitudeMeta,
+          longitude.isAcceptableOrUnknown(data['longitude']!, _longitudeMeta));
+    } else if (isInserting) {
+      context.missing(_longitudeMeta);
+    }
+    if (data.containsKey('photo_urls_json')) {
+      context.handle(
+          _photoUrlsJsonMeta,
+          photoUrlsJson.isAcceptableOrUnknown(
+              data['photo_urls_json']!, _photoUrlsJsonMeta));
+    } else if (isInserting) {
+      context.missing(_photoUrlsJsonMeta);
+    }
+    if (data.containsKey('categories_json')) {
+      context.handle(
+          _categoriesJsonMeta,
+          categoriesJson.isAcceptableOrUnknown(
+              data['categories_json']!, _categoriesJsonMeta));
+    } else if (isInserting) {
+      context.missing(_categoriesJsonMeta);
+    }
+    if (data.containsKey('primary_category')) {
+      context.handle(
+          _primaryCategoryMeta,
+          primaryCategory.isAcceptableOrUnknown(
+              data['primary_category']!, _primaryCategoryMeta));
+    } else if (isInserting) {
+      context.missing(_primaryCategoryMeta);
+    }
+    if (data.containsKey('weight_category')) {
+      context.handle(
+          _weightCategoryMeta,
+          weightCategory.isAcceptableOrUnknown(
+              data['weight_category']!, _weightCategoryMeta));
+    }
+    if (data.containsKey('collected_weight_kg')) {
+      context.handle(
+          _collectedWeightKgMeta,
+          collectedWeightKg.isAcceptableOrUnknown(
+              data['collected_weight_kg']!, _collectedWeightKgMeta));
+    }
+    if (data.containsKey('status')) {
+      context.handle(_statusMeta,
+          status.isAcceptableOrUnknown(data['status']!, _statusMeta));
+    }
+    if (data.containsKey('linked_lot_id')) {
+      context.handle(
+          _linkedLotIdMeta,
+          linkedLotId.isAcceptableOrUnknown(
+              data['linked_lot_id']!, _linkedLotIdMeta));
+    }
+    if (data.containsKey('collected_at')) {
+      context.handle(
+          _collectedAtMeta,
+          collectedAt.isAcceptableOrUnknown(
+              data['collected_at']!, _collectedAtMeta));
+    } else if (isInserting) {
+      context.missing(_collectedAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  CollectedPickup map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return CollectedPickup(
+      id: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}id'])!,
+      publicCode: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}public_code'])!,
+      collectorId: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}collector_id'])!,
+      customerName: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}customer_name']),
+      citizenPhone: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}citizen_phone']),
+      addressText: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}address_text']),
+      latitude: attachedDatabase.typeMapping
+          .read(DriftSqlType.double, data['${effectivePrefix}latitude'])!,
+      longitude: attachedDatabase.typeMapping
+          .read(DriftSqlType.double, data['${effectivePrefix}longitude'])!,
+      photoUrlsJson: attachedDatabase.typeMapping.read(
+          DriftSqlType.string, data['${effectivePrefix}photo_urls_json'])!,
+      categoriesJson: attachedDatabase.typeMapping.read(
+          DriftSqlType.string, data['${effectivePrefix}categories_json'])!,
+      primaryCategory: attachedDatabase.typeMapping.read(
+          DriftSqlType.string, data['${effectivePrefix}primary_category'])!,
+      weightCategory: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}weight_category']),
+      collectedWeightKg: attachedDatabase.typeMapping.read(
+          DriftSqlType.double, data['${effectivePrefix}collected_weight_kg']),
+      status: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}status'])!,
+      linkedLotId: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}linked_lot_id']),
+      collectedAt: attachedDatabase.typeMapping
+          .read(DriftSqlType.dateTime, data['${effectivePrefix}collected_at'])!,
+    );
+  }
+
+  @override
+  $CollectedPickupsTable createAlias(String alias) {
+    return $CollectedPickupsTable(attachedDatabase, alias);
+  }
+}
+
+class CollectedPickup extends DataClass implements Insertable<CollectedPickup> {
+  final String id;
+  final String publicCode;
+  final String collectorId;
+  final String? customerName;
+  final String? citizenPhone;
+  final String? addressText;
+  final double latitude;
+  final double longitude;
+  final String photoUrlsJson;
+  final String categoriesJson;
+  final String primaryCategory;
+  final String? weightCategory;
+  final double? collectedWeightKg;
+  final String status;
+  final String? linkedLotId;
+  final DateTime collectedAt;
+  const CollectedPickup(
+      {required this.id,
+      required this.publicCode,
+      required this.collectorId,
+      this.customerName,
+      this.citizenPhone,
+      this.addressText,
+      required this.latitude,
+      required this.longitude,
+      required this.photoUrlsJson,
+      required this.categoriesJson,
+      required this.primaryCategory,
+      this.weightCategory,
+      this.collectedWeightKg,
+      required this.status,
+      this.linkedLotId,
+      required this.collectedAt});
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['public_code'] = Variable<String>(publicCode);
+    map['collector_id'] = Variable<String>(collectorId);
+    if (!nullToAbsent || customerName != null) {
+      map['customer_name'] = Variable<String>(customerName);
+    }
+    if (!nullToAbsent || citizenPhone != null) {
+      map['citizen_phone'] = Variable<String>(citizenPhone);
+    }
+    if (!nullToAbsent || addressText != null) {
+      map['address_text'] = Variable<String>(addressText);
+    }
+    map['latitude'] = Variable<double>(latitude);
+    map['longitude'] = Variable<double>(longitude);
+    map['photo_urls_json'] = Variable<String>(photoUrlsJson);
+    map['categories_json'] = Variable<String>(categoriesJson);
+    map['primary_category'] = Variable<String>(primaryCategory);
+    if (!nullToAbsent || weightCategory != null) {
+      map['weight_category'] = Variable<String>(weightCategory);
+    }
+    if (!nullToAbsent || collectedWeightKg != null) {
+      map['collected_weight_kg'] = Variable<double>(collectedWeightKg);
+    }
+    map['status'] = Variable<String>(status);
+    if (!nullToAbsent || linkedLotId != null) {
+      map['linked_lot_id'] = Variable<String>(linkedLotId);
+    }
+    map['collected_at'] = Variable<DateTime>(collectedAt);
+    return map;
+  }
+
+  CollectedPickupsCompanion toCompanion(bool nullToAbsent) {
+    return CollectedPickupsCompanion(
+      id: Value(id),
+      publicCode: Value(publicCode),
+      collectorId: Value(collectorId),
+      customerName: customerName == null && nullToAbsent
+          ? const Value.absent()
+          : Value(customerName),
+      citizenPhone: citizenPhone == null && nullToAbsent
+          ? const Value.absent()
+          : Value(citizenPhone),
+      addressText: addressText == null && nullToAbsent
+          ? const Value.absent()
+          : Value(addressText),
+      latitude: Value(latitude),
+      longitude: Value(longitude),
+      photoUrlsJson: Value(photoUrlsJson),
+      categoriesJson: Value(categoriesJson),
+      primaryCategory: Value(primaryCategory),
+      weightCategory: weightCategory == null && nullToAbsent
+          ? const Value.absent()
+          : Value(weightCategory),
+      collectedWeightKg: collectedWeightKg == null && nullToAbsent
+          ? const Value.absent()
+          : Value(collectedWeightKg),
+      status: Value(status),
+      linkedLotId: linkedLotId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(linkedLotId),
+      collectedAt: Value(collectedAt),
+    );
+  }
+
+  factory CollectedPickup.fromJson(Map<String, dynamic> json,
+      {ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return CollectedPickup(
+      id: serializer.fromJson<String>(json['id']),
+      publicCode: serializer.fromJson<String>(json['publicCode']),
+      collectorId: serializer.fromJson<String>(json['collectorId']),
+      customerName: serializer.fromJson<String?>(json['customerName']),
+      citizenPhone: serializer.fromJson<String?>(json['citizenPhone']),
+      addressText: serializer.fromJson<String?>(json['addressText']),
+      latitude: serializer.fromJson<double>(json['latitude']),
+      longitude: serializer.fromJson<double>(json['longitude']),
+      photoUrlsJson: serializer.fromJson<String>(json['photoUrlsJson']),
+      categoriesJson: serializer.fromJson<String>(json['categoriesJson']),
+      primaryCategory: serializer.fromJson<String>(json['primaryCategory']),
+      weightCategory: serializer.fromJson<String?>(json['weightCategory']),
+      collectedWeightKg:
+          serializer.fromJson<double?>(json['collectedWeightKg']),
+      status: serializer.fromJson<String>(json['status']),
+      linkedLotId: serializer.fromJson<String?>(json['linkedLotId']),
+      collectedAt: serializer.fromJson<DateTime>(json['collectedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'publicCode': serializer.toJson<String>(publicCode),
+      'collectorId': serializer.toJson<String>(collectorId),
+      'customerName': serializer.toJson<String?>(customerName),
+      'citizenPhone': serializer.toJson<String?>(citizenPhone),
+      'addressText': serializer.toJson<String?>(addressText),
+      'latitude': serializer.toJson<double>(latitude),
+      'longitude': serializer.toJson<double>(longitude),
+      'photoUrlsJson': serializer.toJson<String>(photoUrlsJson),
+      'categoriesJson': serializer.toJson<String>(categoriesJson),
+      'primaryCategory': serializer.toJson<String>(primaryCategory),
+      'weightCategory': serializer.toJson<String?>(weightCategory),
+      'collectedWeightKg': serializer.toJson<double?>(collectedWeightKg),
+      'status': serializer.toJson<String>(status),
+      'linkedLotId': serializer.toJson<String?>(linkedLotId),
+      'collectedAt': serializer.toJson<DateTime>(collectedAt),
+    };
+  }
+
+  CollectedPickup copyWith(
+          {String? id,
+          String? publicCode,
+          String? collectorId,
+          Value<String?> customerName = const Value.absent(),
+          Value<String?> citizenPhone = const Value.absent(),
+          Value<String?> addressText = const Value.absent(),
+          double? latitude,
+          double? longitude,
+          String? photoUrlsJson,
+          String? categoriesJson,
+          String? primaryCategory,
+          Value<String?> weightCategory = const Value.absent(),
+          Value<double?> collectedWeightKg = const Value.absent(),
+          String? status,
+          Value<String?> linkedLotId = const Value.absent(),
+          DateTime? collectedAt}) =>
+      CollectedPickup(
+        id: id ?? this.id,
+        publicCode: publicCode ?? this.publicCode,
+        collectorId: collectorId ?? this.collectorId,
+        customerName:
+            customerName.present ? customerName.value : this.customerName,
+        citizenPhone:
+            citizenPhone.present ? citizenPhone.value : this.citizenPhone,
+        addressText: addressText.present ? addressText.value : this.addressText,
+        latitude: latitude ?? this.latitude,
+        longitude: longitude ?? this.longitude,
+        photoUrlsJson: photoUrlsJson ?? this.photoUrlsJson,
+        categoriesJson: categoriesJson ?? this.categoriesJson,
+        primaryCategory: primaryCategory ?? this.primaryCategory,
+        weightCategory:
+            weightCategory.present ? weightCategory.value : this.weightCategory,
+        collectedWeightKg: collectedWeightKg.present
+            ? collectedWeightKg.value
+            : this.collectedWeightKg,
+        status: status ?? this.status,
+        linkedLotId: linkedLotId.present ? linkedLotId.value : this.linkedLotId,
+        collectedAt: collectedAt ?? this.collectedAt,
+      );
+  CollectedPickup copyWithCompanion(CollectedPickupsCompanion data) {
+    return CollectedPickup(
+      id: data.id.present ? data.id.value : this.id,
+      publicCode:
+          data.publicCode.present ? data.publicCode.value : this.publicCode,
+      collectorId:
+          data.collectorId.present ? data.collectorId.value : this.collectorId,
+      customerName: data.customerName.present
+          ? data.customerName.value
+          : this.customerName,
+      citizenPhone: data.citizenPhone.present
+          ? data.citizenPhone.value
+          : this.citizenPhone,
+      addressText:
+          data.addressText.present ? data.addressText.value : this.addressText,
+      latitude: data.latitude.present ? data.latitude.value : this.latitude,
+      longitude: data.longitude.present ? data.longitude.value : this.longitude,
+      photoUrlsJson: data.photoUrlsJson.present
+          ? data.photoUrlsJson.value
+          : this.photoUrlsJson,
+      categoriesJson: data.categoriesJson.present
+          ? data.categoriesJson.value
+          : this.categoriesJson,
+      primaryCategory: data.primaryCategory.present
+          ? data.primaryCategory.value
+          : this.primaryCategory,
+      weightCategory: data.weightCategory.present
+          ? data.weightCategory.value
+          : this.weightCategory,
+      collectedWeightKg: data.collectedWeightKg.present
+          ? data.collectedWeightKg.value
+          : this.collectedWeightKg,
+      status: data.status.present ? data.status.value : this.status,
+      linkedLotId:
+          data.linkedLotId.present ? data.linkedLotId.value : this.linkedLotId,
+      collectedAt:
+          data.collectedAt.present ? data.collectedAt.value : this.collectedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('CollectedPickup(')
+          ..write('id: $id, ')
+          ..write('publicCode: $publicCode, ')
+          ..write('collectorId: $collectorId, ')
+          ..write('customerName: $customerName, ')
+          ..write('citizenPhone: $citizenPhone, ')
+          ..write('addressText: $addressText, ')
+          ..write('latitude: $latitude, ')
+          ..write('longitude: $longitude, ')
+          ..write('photoUrlsJson: $photoUrlsJson, ')
+          ..write('categoriesJson: $categoriesJson, ')
+          ..write('primaryCategory: $primaryCategory, ')
+          ..write('weightCategory: $weightCategory, ')
+          ..write('collectedWeightKg: $collectedWeightKg, ')
+          ..write('status: $status, ')
+          ..write('linkedLotId: $linkedLotId, ')
+          ..write('collectedAt: $collectedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+      id,
+      publicCode,
+      collectorId,
+      customerName,
+      citizenPhone,
+      addressText,
+      latitude,
+      longitude,
+      photoUrlsJson,
+      categoriesJson,
+      primaryCategory,
+      weightCategory,
+      collectedWeightKg,
+      status,
+      linkedLotId,
+      collectedAt);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is CollectedPickup &&
+          other.id == this.id &&
+          other.publicCode == this.publicCode &&
+          other.collectorId == this.collectorId &&
+          other.customerName == this.customerName &&
+          other.citizenPhone == this.citizenPhone &&
+          other.addressText == this.addressText &&
+          other.latitude == this.latitude &&
+          other.longitude == this.longitude &&
+          other.photoUrlsJson == this.photoUrlsJson &&
+          other.categoriesJson == this.categoriesJson &&
+          other.primaryCategory == this.primaryCategory &&
+          other.weightCategory == this.weightCategory &&
+          other.collectedWeightKg == this.collectedWeightKg &&
+          other.status == this.status &&
+          other.linkedLotId == this.linkedLotId &&
+          other.collectedAt == this.collectedAt);
+}
+
+class CollectedPickupsCompanion extends UpdateCompanion<CollectedPickup> {
+  final Value<String> id;
+  final Value<String> publicCode;
+  final Value<String> collectorId;
+  final Value<String?> customerName;
+  final Value<String?> citizenPhone;
+  final Value<String?> addressText;
+  final Value<double> latitude;
+  final Value<double> longitude;
+  final Value<String> photoUrlsJson;
+  final Value<String> categoriesJson;
+  final Value<String> primaryCategory;
+  final Value<String?> weightCategory;
+  final Value<double?> collectedWeightKg;
+  final Value<String> status;
+  final Value<String?> linkedLotId;
+  final Value<DateTime> collectedAt;
+  final Value<int> rowid;
+  const CollectedPickupsCompanion({
+    this.id = const Value.absent(),
+    this.publicCode = const Value.absent(),
+    this.collectorId = const Value.absent(),
+    this.customerName = const Value.absent(),
+    this.citizenPhone = const Value.absent(),
+    this.addressText = const Value.absent(),
+    this.latitude = const Value.absent(),
+    this.longitude = const Value.absent(),
+    this.photoUrlsJson = const Value.absent(),
+    this.categoriesJson = const Value.absent(),
+    this.primaryCategory = const Value.absent(),
+    this.weightCategory = const Value.absent(),
+    this.collectedWeightKg = const Value.absent(),
+    this.status = const Value.absent(),
+    this.linkedLotId = const Value.absent(),
+    this.collectedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  CollectedPickupsCompanion.insert({
+    required String id,
+    required String publicCode,
+    required String collectorId,
+    this.customerName = const Value.absent(),
+    this.citizenPhone = const Value.absent(),
+    this.addressText = const Value.absent(),
+    required double latitude,
+    required double longitude,
+    required String photoUrlsJson,
+    required String categoriesJson,
+    required String primaryCategory,
+    this.weightCategory = const Value.absent(),
+    this.collectedWeightKg = const Value.absent(),
+    this.status = const Value.absent(),
+    this.linkedLotId = const Value.absent(),
+    required DateTime collectedAt,
+    this.rowid = const Value.absent(),
+  })  : id = Value(id),
+        publicCode = Value(publicCode),
+        collectorId = Value(collectorId),
+        latitude = Value(latitude),
+        longitude = Value(longitude),
+        photoUrlsJson = Value(photoUrlsJson),
+        categoriesJson = Value(categoriesJson),
+        primaryCategory = Value(primaryCategory),
+        collectedAt = Value(collectedAt);
+  static Insertable<CollectedPickup> custom({
+    Expression<String>? id,
+    Expression<String>? publicCode,
+    Expression<String>? collectorId,
+    Expression<String>? customerName,
+    Expression<String>? citizenPhone,
+    Expression<String>? addressText,
+    Expression<double>? latitude,
+    Expression<double>? longitude,
+    Expression<String>? photoUrlsJson,
+    Expression<String>? categoriesJson,
+    Expression<String>? primaryCategory,
+    Expression<String>? weightCategory,
+    Expression<double>? collectedWeightKg,
+    Expression<String>? status,
+    Expression<String>? linkedLotId,
+    Expression<DateTime>? collectedAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (publicCode != null) 'public_code': publicCode,
+      if (collectorId != null) 'collector_id': collectorId,
+      if (customerName != null) 'customer_name': customerName,
+      if (citizenPhone != null) 'citizen_phone': citizenPhone,
+      if (addressText != null) 'address_text': addressText,
+      if (latitude != null) 'latitude': latitude,
+      if (longitude != null) 'longitude': longitude,
+      if (photoUrlsJson != null) 'photo_urls_json': photoUrlsJson,
+      if (categoriesJson != null) 'categories_json': categoriesJson,
+      if (primaryCategory != null) 'primary_category': primaryCategory,
+      if (weightCategory != null) 'weight_category': weightCategory,
+      if (collectedWeightKg != null) 'collected_weight_kg': collectedWeightKg,
+      if (status != null) 'status': status,
+      if (linkedLotId != null) 'linked_lot_id': linkedLotId,
+      if (collectedAt != null) 'collected_at': collectedAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  CollectedPickupsCompanion copyWith(
+      {Value<String>? id,
+      Value<String>? publicCode,
+      Value<String>? collectorId,
+      Value<String?>? customerName,
+      Value<String?>? citizenPhone,
+      Value<String?>? addressText,
+      Value<double>? latitude,
+      Value<double>? longitude,
+      Value<String>? photoUrlsJson,
+      Value<String>? categoriesJson,
+      Value<String>? primaryCategory,
+      Value<String?>? weightCategory,
+      Value<double?>? collectedWeightKg,
+      Value<String>? status,
+      Value<String?>? linkedLotId,
+      Value<DateTime>? collectedAt,
+      Value<int>? rowid}) {
+    return CollectedPickupsCompanion(
+      id: id ?? this.id,
+      publicCode: publicCode ?? this.publicCode,
+      collectorId: collectorId ?? this.collectorId,
+      customerName: customerName ?? this.customerName,
+      citizenPhone: citizenPhone ?? this.citizenPhone,
+      addressText: addressText ?? this.addressText,
+      latitude: latitude ?? this.latitude,
+      longitude: longitude ?? this.longitude,
+      photoUrlsJson: photoUrlsJson ?? this.photoUrlsJson,
+      categoriesJson: categoriesJson ?? this.categoriesJson,
+      primaryCategory: primaryCategory ?? this.primaryCategory,
+      weightCategory: weightCategory ?? this.weightCategory,
+      collectedWeightKg: collectedWeightKg ?? this.collectedWeightKg,
+      status: status ?? this.status,
+      linkedLotId: linkedLotId ?? this.linkedLotId,
+      collectedAt: collectedAt ?? this.collectedAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (publicCode.present) {
+      map['public_code'] = Variable<String>(publicCode.value);
+    }
+    if (collectorId.present) {
+      map['collector_id'] = Variable<String>(collectorId.value);
+    }
+    if (customerName.present) {
+      map['customer_name'] = Variable<String>(customerName.value);
+    }
+    if (citizenPhone.present) {
+      map['citizen_phone'] = Variable<String>(citizenPhone.value);
+    }
+    if (addressText.present) {
+      map['address_text'] = Variable<String>(addressText.value);
+    }
+    if (latitude.present) {
+      map['latitude'] = Variable<double>(latitude.value);
+    }
+    if (longitude.present) {
+      map['longitude'] = Variable<double>(longitude.value);
+    }
+    if (photoUrlsJson.present) {
+      map['photo_urls_json'] = Variable<String>(photoUrlsJson.value);
+    }
+    if (categoriesJson.present) {
+      map['categories_json'] = Variable<String>(categoriesJson.value);
+    }
+    if (primaryCategory.present) {
+      map['primary_category'] = Variable<String>(primaryCategory.value);
+    }
+    if (weightCategory.present) {
+      map['weight_category'] = Variable<String>(weightCategory.value);
+    }
+    if (collectedWeightKg.present) {
+      map['collected_weight_kg'] = Variable<double>(collectedWeightKg.value);
+    }
+    if (status.present) {
+      map['status'] = Variable<String>(status.value);
+    }
+    if (linkedLotId.present) {
+      map['linked_lot_id'] = Variable<String>(linkedLotId.value);
+    }
+    if (collectedAt.present) {
+      map['collected_at'] = Variable<DateTime>(collectedAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('CollectedPickupsCompanion(')
+          ..write('id: $id, ')
+          ..write('publicCode: $publicCode, ')
+          ..write('collectorId: $collectorId, ')
+          ..write('customerName: $customerName, ')
+          ..write('citizenPhone: $citizenPhone, ')
+          ..write('addressText: $addressText, ')
+          ..write('latitude: $latitude, ')
+          ..write('longitude: $longitude, ')
+          ..write('photoUrlsJson: $photoUrlsJson, ')
+          ..write('categoriesJson: $categoriesJson, ')
+          ..write('primaryCategory: $primaryCategory, ')
+          ..write('weightCategory: $weightCategory, ')
+          ..write('collectedWeightKg: $collectedWeightKg, ')
+          ..write('status: $status, ')
+          ..write('linkedLotId: $linkedLotId, ')
+          ..write('collectedAt: $collectedAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -6555,6 +7356,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $SyncQueueEntriesTable syncQueueEntries =
       $SyncQueueEntriesTable(this);
   late final $LocalMLSamplesTable localMLSamples = $LocalMLSamplesTable(this);
+  late final $CollectedPickupsTable collectedPickups =
+      $CollectedPickupsTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -6569,7 +7372,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
         localLedger,
         cachedSafetyContent,
         syncQueueEntries,
-        localMLSamples
+        localMLSamples,
+        collectedPickups
       ];
 }
 
@@ -9612,6 +10416,360 @@ typedef $$LocalMLSamplesTableProcessedTableManager = ProcessedTableManager<
     ),
     LocalMLSample,
     PrefetchHooks Function()>;
+typedef $$CollectedPickupsTableCreateCompanionBuilder
+    = CollectedPickupsCompanion Function({
+  required String id,
+  required String publicCode,
+  required String collectorId,
+  Value<String?> customerName,
+  Value<String?> citizenPhone,
+  Value<String?> addressText,
+  required double latitude,
+  required double longitude,
+  required String photoUrlsJson,
+  required String categoriesJson,
+  required String primaryCategory,
+  Value<String?> weightCategory,
+  Value<double?> collectedWeightKg,
+  Value<String> status,
+  Value<String?> linkedLotId,
+  required DateTime collectedAt,
+  Value<int> rowid,
+});
+typedef $$CollectedPickupsTableUpdateCompanionBuilder
+    = CollectedPickupsCompanion Function({
+  Value<String> id,
+  Value<String> publicCode,
+  Value<String> collectorId,
+  Value<String?> customerName,
+  Value<String?> citizenPhone,
+  Value<String?> addressText,
+  Value<double> latitude,
+  Value<double> longitude,
+  Value<String> photoUrlsJson,
+  Value<String> categoriesJson,
+  Value<String> primaryCategory,
+  Value<String?> weightCategory,
+  Value<double?> collectedWeightKg,
+  Value<String> status,
+  Value<String?> linkedLotId,
+  Value<DateTime> collectedAt,
+  Value<int> rowid,
+});
+
+class $$CollectedPickupsTableFilterComposer
+    extends Composer<_$AppDatabase, $CollectedPickupsTable> {
+  $$CollectedPickupsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+      column: $table.id, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get publicCode => $composableBuilder(
+      column: $table.publicCode, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get collectorId => $composableBuilder(
+      column: $table.collectorId, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get customerName => $composableBuilder(
+      column: $table.customerName, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get citizenPhone => $composableBuilder(
+      column: $table.citizenPhone, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get addressText => $composableBuilder(
+      column: $table.addressText, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<double> get latitude => $composableBuilder(
+      column: $table.latitude, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<double> get longitude => $composableBuilder(
+      column: $table.longitude, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get photoUrlsJson => $composableBuilder(
+      column: $table.photoUrlsJson, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get categoriesJson => $composableBuilder(
+      column: $table.categoriesJson,
+      builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get primaryCategory => $composableBuilder(
+      column: $table.primaryCategory,
+      builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get weightCategory => $composableBuilder(
+      column: $table.weightCategory,
+      builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<double> get collectedWeightKg => $composableBuilder(
+      column: $table.collectedWeightKg,
+      builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get status => $composableBuilder(
+      column: $table.status, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get linkedLotId => $composableBuilder(
+      column: $table.linkedLotId, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<DateTime> get collectedAt => $composableBuilder(
+      column: $table.collectedAt, builder: (column) => ColumnFilters(column));
+}
+
+class $$CollectedPickupsTableOrderingComposer
+    extends Composer<_$AppDatabase, $CollectedPickupsTable> {
+  $$CollectedPickupsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+      column: $table.id, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get publicCode => $composableBuilder(
+      column: $table.publicCode, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get collectorId => $composableBuilder(
+      column: $table.collectorId, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get customerName => $composableBuilder(
+      column: $table.customerName,
+      builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get citizenPhone => $composableBuilder(
+      column: $table.citizenPhone,
+      builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get addressText => $composableBuilder(
+      column: $table.addressText, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<double> get latitude => $composableBuilder(
+      column: $table.latitude, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<double> get longitude => $composableBuilder(
+      column: $table.longitude, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get photoUrlsJson => $composableBuilder(
+      column: $table.photoUrlsJson,
+      builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get categoriesJson => $composableBuilder(
+      column: $table.categoriesJson,
+      builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get primaryCategory => $composableBuilder(
+      column: $table.primaryCategory,
+      builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get weightCategory => $composableBuilder(
+      column: $table.weightCategory,
+      builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<double> get collectedWeightKg => $composableBuilder(
+      column: $table.collectedWeightKg,
+      builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get status => $composableBuilder(
+      column: $table.status, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get linkedLotId => $composableBuilder(
+      column: $table.linkedLotId, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<DateTime> get collectedAt => $composableBuilder(
+      column: $table.collectedAt, builder: (column) => ColumnOrderings(column));
+}
+
+class $$CollectedPickupsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $CollectedPickupsTable> {
+  $$CollectedPickupsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get publicCode => $composableBuilder(
+      column: $table.publicCode, builder: (column) => column);
+
+  GeneratedColumn<String> get collectorId => $composableBuilder(
+      column: $table.collectorId, builder: (column) => column);
+
+  GeneratedColumn<String> get customerName => $composableBuilder(
+      column: $table.customerName, builder: (column) => column);
+
+  GeneratedColumn<String> get citizenPhone => $composableBuilder(
+      column: $table.citizenPhone, builder: (column) => column);
+
+  GeneratedColumn<String> get addressText => $composableBuilder(
+      column: $table.addressText, builder: (column) => column);
+
+  GeneratedColumn<double> get latitude =>
+      $composableBuilder(column: $table.latitude, builder: (column) => column);
+
+  GeneratedColumn<double> get longitude =>
+      $composableBuilder(column: $table.longitude, builder: (column) => column);
+
+  GeneratedColumn<String> get photoUrlsJson => $composableBuilder(
+      column: $table.photoUrlsJson, builder: (column) => column);
+
+  GeneratedColumn<String> get categoriesJson => $composableBuilder(
+      column: $table.categoriesJson, builder: (column) => column);
+
+  GeneratedColumn<String> get primaryCategory => $composableBuilder(
+      column: $table.primaryCategory, builder: (column) => column);
+
+  GeneratedColumn<String> get weightCategory => $composableBuilder(
+      column: $table.weightCategory, builder: (column) => column);
+
+  GeneratedColumn<double> get collectedWeightKg => $composableBuilder(
+      column: $table.collectedWeightKg, builder: (column) => column);
+
+  GeneratedColumn<String> get status =>
+      $composableBuilder(column: $table.status, builder: (column) => column);
+
+  GeneratedColumn<String> get linkedLotId => $composableBuilder(
+      column: $table.linkedLotId, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get collectedAt => $composableBuilder(
+      column: $table.collectedAt, builder: (column) => column);
+}
+
+class $$CollectedPickupsTableTableManager extends RootTableManager<
+    _$AppDatabase,
+    $CollectedPickupsTable,
+    CollectedPickup,
+    $$CollectedPickupsTableFilterComposer,
+    $$CollectedPickupsTableOrderingComposer,
+    $$CollectedPickupsTableAnnotationComposer,
+    $$CollectedPickupsTableCreateCompanionBuilder,
+    $$CollectedPickupsTableUpdateCompanionBuilder,
+    (
+      CollectedPickup,
+      BaseReferences<_$AppDatabase, $CollectedPickupsTable, CollectedPickup>
+    ),
+    CollectedPickup,
+    PrefetchHooks Function()> {
+  $$CollectedPickupsTableTableManager(
+      _$AppDatabase db, $CollectedPickupsTable table)
+      : super(TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$CollectedPickupsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$CollectedPickupsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$CollectedPickupsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback: ({
+            Value<String> id = const Value.absent(),
+            Value<String> publicCode = const Value.absent(),
+            Value<String> collectorId = const Value.absent(),
+            Value<String?> customerName = const Value.absent(),
+            Value<String?> citizenPhone = const Value.absent(),
+            Value<String?> addressText = const Value.absent(),
+            Value<double> latitude = const Value.absent(),
+            Value<double> longitude = const Value.absent(),
+            Value<String> photoUrlsJson = const Value.absent(),
+            Value<String> categoriesJson = const Value.absent(),
+            Value<String> primaryCategory = const Value.absent(),
+            Value<String?> weightCategory = const Value.absent(),
+            Value<double?> collectedWeightKg = const Value.absent(),
+            Value<String> status = const Value.absent(),
+            Value<String?> linkedLotId = const Value.absent(),
+            Value<DateTime> collectedAt = const Value.absent(),
+            Value<int> rowid = const Value.absent(),
+          }) =>
+              CollectedPickupsCompanion(
+            id: id,
+            publicCode: publicCode,
+            collectorId: collectorId,
+            customerName: customerName,
+            citizenPhone: citizenPhone,
+            addressText: addressText,
+            latitude: latitude,
+            longitude: longitude,
+            photoUrlsJson: photoUrlsJson,
+            categoriesJson: categoriesJson,
+            primaryCategory: primaryCategory,
+            weightCategory: weightCategory,
+            collectedWeightKg: collectedWeightKg,
+            status: status,
+            linkedLotId: linkedLotId,
+            collectedAt: collectedAt,
+            rowid: rowid,
+          ),
+          createCompanionCallback: ({
+            required String id,
+            required String publicCode,
+            required String collectorId,
+            Value<String?> customerName = const Value.absent(),
+            Value<String?> citizenPhone = const Value.absent(),
+            Value<String?> addressText = const Value.absent(),
+            required double latitude,
+            required double longitude,
+            required String photoUrlsJson,
+            required String categoriesJson,
+            required String primaryCategory,
+            Value<String?> weightCategory = const Value.absent(),
+            Value<double?> collectedWeightKg = const Value.absent(),
+            Value<String> status = const Value.absent(),
+            Value<String?> linkedLotId = const Value.absent(),
+            required DateTime collectedAt,
+            Value<int> rowid = const Value.absent(),
+          }) =>
+              CollectedPickupsCompanion.insert(
+            id: id,
+            publicCode: publicCode,
+            collectorId: collectorId,
+            customerName: customerName,
+            citizenPhone: citizenPhone,
+            addressText: addressText,
+            latitude: latitude,
+            longitude: longitude,
+            photoUrlsJson: photoUrlsJson,
+            categoriesJson: categoriesJson,
+            primaryCategory: primaryCategory,
+            weightCategory: weightCategory,
+            collectedWeightKg: collectedWeightKg,
+            status: status,
+            linkedLotId: linkedLotId,
+            collectedAt: collectedAt,
+            rowid: rowid,
+          ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (
+                    e.readTable<$CollectedPickupsTable, CollectedPickup>(table),
+                    BaseReferences<_$AppDatabase, $CollectedPickupsTable,
+                        CollectedPickup>(db, table, e)
+                  ))
+              .toList(),
+          prefetchHooksCallback: null,
+        ));
+}
+
+typedef $$CollectedPickupsTableProcessedTableManager = ProcessedTableManager<
+    _$AppDatabase,
+    $CollectedPickupsTable,
+    CollectedPickup,
+    $$CollectedPickupsTableFilterComposer,
+    $$CollectedPickupsTableOrderingComposer,
+    $$CollectedPickupsTableAnnotationComposer,
+    $$CollectedPickupsTableCreateCompanionBuilder,
+    $$CollectedPickupsTableUpdateCompanionBuilder,
+    (
+      CollectedPickup,
+      BaseReferences<_$AppDatabase, $CollectedPickupsTable, CollectedPickup>
+    ),
+    CollectedPickup,
+    PrefetchHooks Function()>;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -9636,4 +10794,6 @@ class $AppDatabaseManager {
       $$SyncQueueEntriesTableTableManager(_db, _db.syncQueueEntries);
   $$LocalMLSamplesTableTableManager get localMLSamples =>
       $$LocalMLSamplesTableTableManager(_db, _db.localMLSamples);
+  $$CollectedPickupsTableTableManager get collectedPickups =>
+      $$CollectedPickupsTableTableManager(_db, _db.collectedPickups);
 }

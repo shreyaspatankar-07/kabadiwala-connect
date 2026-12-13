@@ -26,6 +26,7 @@ LazyDatabase _openConnection() {
   CachedSafetyContent,
   SyncQueueEntries,
   LocalMLSamples,
+  CollectedPickups,
 ])
 class AppDatabase extends _$AppDatabase {
   AppDatabase([QueryExecutor? executor]) : super(executor ?? _openConnection());
@@ -35,7 +36,7 @@ class AppDatabase extends _$AppDatabase {
   }
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -48,6 +49,9 @@ class AppDatabase extends _$AppDatabase {
             await m.addColumn(localTransactions, localTransactions.qrPayload);
             await m.addColumn(localTransactions, localTransactions.collectorConfirmed);
             await m.addColumn(localTransactions, localTransactions.recyclerConfirmed);
+          }
+          if (from < 3) {
+            await m.createTable(collectedPickups);
           }
         },
       );

@@ -530,13 +530,13 @@ class PickupAlertDialog extends StatelessWidget {
                           borderRadius: BorderRadius.circular(14)),
                     ),
                     onPressed: onArrived,
-                    icon: const Icon(Icons.scale, size: 24),
+                    icon: const Icon(Icons.inventory_2_rounded, size: 24),
                     label: Text(
                       locale == 'mr'
-                          ? 'पोहोचलो व वजन करा (Arrived)'
+                          ? 'माल जतन करा / Save Lot'
                           : (locale == 'hi'
-                              ? 'पहुंच गए और तौल शुरू करें'
-                              : 'Arrived & Start Weighing'),
+                              ? 'लॉट सहेजें / Save Lot'
+                              : 'Save to My Collected Lots'),
                       style: const TextStyle(
                           fontSize: 15, fontWeight: FontWeight.bold),
                     ),

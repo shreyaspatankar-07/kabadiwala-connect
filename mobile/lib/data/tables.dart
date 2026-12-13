@@ -211,3 +211,27 @@ class LocalMLSamples extends Table {
   @override
   Set<Column> get primaryKey => {id};
 }
+
+/// 11. Collected Doorstep Pickups (In Collector Possession — Not Yet Offered to Recycler)
+class CollectedPickups extends Table {
+  TextColumn get id => text()();
+  TextColumn get publicCode => text()();
+  TextColumn get collectorId => text()();
+  TextColumn get customerName => text().nullable()();
+  TextColumn get citizenPhone => text().nullable()();
+  TextColumn get addressText => text().nullable()();
+  RealColumn get latitude => real()();
+  RealColumn get longitude => real()();
+  TextColumn get photoUrlsJson => text()(); // JSON array of photo URLs
+  TextColumn get categoriesJson => text()(); // JSON array of categories
+  TextColumn get primaryCategory => text()();
+  TextColumn get weightCategory => text().nullable()();
+  RealColumn get collectedWeightKg => real().nullable()();
+  TextColumn get status => text().withDefault(
+      const Constant('in_possession'))(); // in_possession | converted_to_lot
+  TextColumn get linkedLotId => text().nullable()();
+  DateTimeColumn get collectedAt => dateTime()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:drift/drift.dart' show Value, countAll;
@@ -1004,46 +1005,47 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
                 ));
               },
               onArrived: () async {
+                final messenger = ScaffoldMessenger.of(context);
                 await _markPickupHandled(dialogPickup);
                 await notifier.markArrived(dialogPickup.id);
-                if (!dialogCtx.mounted || !context.mounted) return;
-                Navigator.pop(dialogCtx);
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => Scaffold(
-                      appBar: AppBar(
-                        title: Text(
-                          locale == 'mr'
-                              ? 'घरपोच संकलन'
-                              : (locale == 'hi'
-                                  ? 'डोरस्टेप कलेक्शन'
-                                  : 'Doorstep Collection'),
-                        ),
-                      ),
-                      body: AddLotScreen(
-                        audioService: widget.audioService,
-                        lotRepository:
-                            widget.lotRepository ?? LotRepository(_db),
-                        priceRepository: _priceRepo,
+                await notifier.completePickup(dialogPickup.id);
+
+                final primaryCat = dialogPickup.categories.isNotEmpty
+                    ? dialogPickup.categories.first
+                    : 'PCB';
+                await _db.into(_db.collectedPickups).insertOnConflictUpdate(
+                      CollectedPickupsCompanion.insert(
+                        id: dialogPickup.id.isNotEmpty
+                            ? dialogPickup.id
+                            : dialogPickup.publicCode,
+                        publicCode: dialogPickup.publicCode,
                         collectorId: _activeCollectorId,
-                        locale: locale,
-                        showAppBar: false,
-                        initialCategory: dialogPickup.categories.isNotEmpty
-                            ? dialogPickup.categories.first
-                            : 'PCB',
-                        initialPublicCode: dialogPickup.publicCode,
-                        initialPhotoUrl: dialogPickup.photoUrls.isNotEmpty
-                            ? dialogPickup.photoUrls.first
-                            : null,
-                        onLotSaved: (tx) async {
-                          await notifier.completePickup(dialogPickup.id,
-                              lotId: tx.lotId);
-                          if (context.mounted) {
-                            Navigator.pop(context);
-                          }
-                        },
+                        customerName: Value(dialogPickup.customerName),
+                        citizenPhone: Value(dialogPickup.citizenPhone),
+                        addressText: Value(dialogPickup.addressText),
+                        latitude: dialogPickup.latitude,
+                        longitude: dialogPickup.longitude,
+                        photoUrlsJson: jsonEncode(dialogPickup.photoUrls),
+                        categoriesJson: jsonEncode(dialogPickup.categories),
+                        primaryCategory: primaryCat,
+                        weightCategory: Value(dialogPickup.weightCategory),
+                        status: const Value('in_possession'),
+                        collectedAt: DateTime.now(),
                       ),
+                    );
+
+                if (dialogCtx.mounted) Navigator.pop(dialogCtx);
+                if (!mounted) return;
+                messenger.showSnackBar(
+                  SnackBar(
+                    backgroundColor: AppTheme.greenGoEarn,
+                    duration: const Duration(seconds: 4),
+                    content: Text(
+                      locale == 'mr'
+                          ? 'संकलित माल Saved Lots (ताब्यात) मध्ये जतन केला आहे!'
+                          : (locale == 'hi'
+                              ? 'एकत्रित माल Saved Lots (कब्जे में) में सहेजा गया!'
+                              : 'Collected scrap saved to Saved Lots (In Possession)!'),
                     ),
                   ),
                 );

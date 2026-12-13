@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:drift/drift.dart' hide Column;
 import 'package:flutter/material.dart';
 import 'package:qr_flutter/qr_flutter.dart';
@@ -14,8 +15,11 @@ import '../../core/sharing/share_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../../data/local_database.dart';
 import '../../data/repositories/ledger_repository.dart';
+import '../../data/repositories/lot_repository.dart';
+import '../../data/repositories/price_repository.dart';
 import '../../data/sync/sync_engine.dart';
 import '../widgets/speaker_button.dart';
+import 'add_lot_screen.dart';
 import 'handover_initiate_screen.dart';
 
 class EarningsScreen extends StatefulWidget {
@@ -47,11 +51,13 @@ class _EarningsScreenState extends State<EarningsScreen> {
   bool _isLoading = true;
   EarningsOverviewData? _overview;
   List<LocalTransaction> _collectorLots = [];
+  List<CollectedPickup> _collectedPickups = [];
   int _activeTab = 0; // 0 = Earnings & Ledger, 1 = My Created Lots
   bool _showUpiModal = false;
   double _selectedUpiAmount = 0.0;
   StreamSubscription<EarningsOverviewData>? _overviewSub;
   StreamSubscription<List<LocalTransaction>>? _lotsSub;
+  StreamSubscription<List<CollectedPickup>>? _collectedSub;
   String _activeCollectorId = 'KC-C-COLLECTOR';
 
   @override
@@ -95,6 +101,7 @@ class _EarningsScreenState extends State<EarningsScreen> {
   void dispose() {
     _overviewSub?.cancel();
     _lotsSub?.cancel();
+    _collectedSub?.cancel();
     super.dispose();
   }
 
@@ -126,6 +133,19 @@ class _EarningsScreenState extends State<EarningsScreen> {
         });
       }
     });
+
+    _collectedSub?.cancel();
+    _collectedSub = (widget.db.select(widget.db.collectedPickups)
+          ..where((p) => p.status.equals('in_possession'))
+          ..orderBy([(p) => OrderingTerm.desc(p.collectedAt)]))
+        .watch()
+        .listen((items) {
+      if (mounted) {
+        setState(() {
+          _collectedPickups = items;
+        });
+      }
+    });
   }
 
   Future<void> _loadOverview() async {
@@ -143,11 +163,16 @@ class _EarningsScreenState extends State<EarningsScreen> {
           ..where((t) => t.collectorId.equals(_activeCollectorId))
           ..orderBy([(t) => OrderingTerm.desc(t.createdAt)]))
         .get();
+    final collected = await (widget.db.select(widget.db.collectedPickups)
+          ..where((p) => p.status.equals('in_possession'))
+          ..orderBy([(p) => OrderingTerm.desc(p.collectedAt)]))
+        .get();
 
     if (mounted) {
       setState(() {
         _overview = data;
         _collectorLots = lots;
+        _collectedPickups = collected;
         _isLoading = false;
       });
     }
@@ -710,7 +735,7 @@ class _EarningsScreenState extends State<EarningsScreen> {
     final isMr = locale == 'mr';
     final isHi = locale == 'hi';
 
-    if (_collectorLots.isEmpty) {
+    if (_collectorLots.isEmpty && _collectedPickups.isEmpty) {
       return Container(
         padding: const EdgeInsets.all(24),
         decoration: BoxDecoration(
@@ -750,17 +775,200 @@ class _EarningsScreenState extends State<EarningsScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(
-          isMr
-              ? 'तयार केलेले सर्व ई-कचरा लॉट्स:'
-              : (isHi
-                  ? 'तैयार किए गए सभी ई-कचरा लॉट:'
-                  : 'All Created E-Waste Lots:'),
-          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900),
-        ),
-        const SizedBox(height: 10),
-        ..._collectorLots.map((lot) => _buildLotCard(lot, locale)),
+        if (_collectedPickups.isNotEmpty) ...[
+          Text(
+            isMr
+                ? 'संकलित माल (ताब्यात):'
+                : (isHi
+                    ? 'एकत्रित माल (कब्जे में):'
+                    : 'Collected Inventory (In Possession):'),
+            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900),
+          ),
+          const SizedBox(height: 10),
+          ..._collectedPickups.map((p) => _buildCollectedPickupCard(p, locale)),
+          const SizedBox(height: 14),
+        ],
+        if (_collectorLots.isNotEmpty) ...[
+          Text(
+            isMr
+                ? 'तयार केलेले सर्व ई-कचरा लॉट्स:'
+                : (isHi
+                    ? 'तैयार किए गए सभी ई-कचरा लॉट:'
+                    : 'All Created E-Waste Lots:'),
+            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900),
+          ),
+          const SizedBox(height: 10),
+          ..._collectorLots.map((lot) => _buildLotCard(lot, locale)),
+        ],
       ],
+    );
+  }
+
+  double? _parseWeightHint(String? weightCategory, double? explicitWeight) {
+    if (explicitWeight != null && explicitWeight > 0) return explicitWeight;
+    if (weightCategory == null) return null;
+    if (weightCategory.contains('50+')) return 50.0;
+    if (weightCategory.contains('20')) return 20.0;
+    if (weightCategory.contains('5')) return 5.0;
+    return null;
+  }
+
+  Widget _buildCollectedPickupCard(CollectedPickup pickup, String locale) {
+    final isMr = locale == 'mr';
+    final isHi = locale == 'hi';
+    List<String> photoUrls = [];
+    try {
+      final decoded = jsonDecode(pickup.photoUrlsJson);
+      if (decoded is List) {
+        photoUrls = decoded.map((e) => e.toString()).toList();
+      }
+    } catch (_) {}
+
+    final badgeText = isMr
+        ? 'ताब्यात आहे • रीसायकलरला पाठवलेले नाही'
+        : (isHi
+            ? 'कब्जे में • रीसायकलर को नहीं भेजा गया'
+            : 'In Possession • Not Offered to Recycler');
+
+    final titleText = pickup.customerName?.isNotEmpty == true
+        ? '${pickup.customerName} (${pickup.publicCode})'
+        : pickup.publicCode;
+
+    return Container(
+      key: Key('collected_pickup_card_${pickup.id}'),
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFF8B5CF6), width: 1.5),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.04),
+            blurRadius: 6,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF3E8FF),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  badgeText,
+                  style: const TextStyle(
+                    color: Color(0xFF6D28D9),
+                    fontWeight: FontWeight.w800,
+                    fontSize: 11,
+                  ),
+                ),
+              ),
+              const Spacer(),
+              if (photoUrls.isNotEmpty)
+                Text(
+                  '${photoUrls.length} photo${photoUrls.length > 1 ? 's' : ''}',
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.bold,
+                    color: AppTheme.textMuted,
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text(
+            titleText,
+            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w900),
+          ),
+          if (pickup.addressText != null && pickup.addressText!.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(
+              pickup.addressText!,
+              style: const TextStyle(fontSize: 12, color: AppTheme.textMuted),
+            ),
+          ],
+          const SizedBox(height: 6),
+          Text(
+            '${_getCategoryDisplayName(pickup.primaryCategory)}'
+            '${pickup.weightCategory != null ? ' • ${pickup.weightCategory}' : ''}',
+            style: const TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+              color: Color(0xFF0F172A),
+            ),
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            height: 48,
+            child: ElevatedButton.icon(
+              key: Key('btn_create_lot_from_pickup_${pickup.id}'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppTheme.greenGoEarn,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+              onPressed: () async {
+                unawaited(HapticService.heavyImpact());
+                await Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => AddLotScreen(
+                      audioService: widget.audioService,
+                      lotRepository: LotRepository(widget.db),
+                      priceRepository: PriceRepository(widget.db),
+                      collectorId: _activeCollectorId,
+                      locale: locale,
+                      initialCategory: pickup.primaryCategory,
+                      initialPublicCode: pickup.publicCode,
+                      initialPhotoUrls: photoUrls,
+                      initialPhotoUrl:
+                          photoUrls.isNotEmpty ? photoUrls.first : null,
+                      initialLatitude: pickup.latitude,
+                      initialLongitude: pickup.longitude,
+                      initialAddress: pickup.addressText,
+                      initialWeightKg: _parseWeightHint(
+                        pickup.weightCategory,
+                        pickup.collectedWeightKg,
+                      ),
+                      onLotSaved: (tx) async {
+                        await (widget.db.update(widget.db.collectedPickups)
+                              ..where((p) => p.id.equals(pickup.id)))
+                            .write(
+                          CollectedPickupsCompanion(
+                            status: const Value('converted_to_lot'),
+                            linkedLotId: Value(tx.lotId),
+                          ),
+                        );
+                        if (mounted) {
+                          await _loadOverview();
+                        }
+                      },
+                    ),
+                  ),
+                );
+                if (mounted) {
+                  await _loadOverview();
+                }
+              },
+              icon: const Icon(Icons.add_box_rounded, size: 20),
+              label: Text(
+                isMr
+                    ? 'नवीन लॉट तयार करा'
+                    : (isHi ? 'नया लॉट बनाएं' : 'Create New Lot'),
+                style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 14),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 

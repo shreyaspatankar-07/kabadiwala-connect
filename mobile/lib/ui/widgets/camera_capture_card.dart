@@ -114,12 +114,33 @@ class CameraCaptureCard extends StatelessWidget {
                                 children: [
                                   ClipRRect(
                                     borderRadius: BorderRadius.circular(8),
-                                    child: Image.memory(
-                                      photo.bytes,
-                                      width: 48,
-                                      height: 48,
-                                      fit: BoxFit.cover,
-                                      errorBuilder: (_, __, ___) => Container(
+                                    child: (photo.bytes.isEmpty &&
+                                            photo.localFilePath != null &&
+                                            photo.localFilePath!.startsWith('http'))
+                                        ? Image.network(
+                                            photo.localFilePath!,
+                                            width: 48,
+                                            height: 48,
+                                            fit: BoxFit.cover,
+                                            errorBuilder: (_, __, ___) =>
+                                                Container(
+                                              width: 48,
+                                              height: 48,
+                                              color: const Color(0xFFDCFCE7),
+                                              child: const Icon(
+                                                Icons.photo_camera_rounded,
+                                                color: AppTheme.greenGoEarn,
+                                                size: 24,
+                                              ),
+                                            ),
+                                          )
+                                        : Image.memory(
+                                            photo.bytes,
+                                            width: 48,
+                                            height: 48,
+                                            fit: BoxFit.cover,
+                                            errorBuilder: (_, __, ___) =>
+                                                Container(
                                         width: 48,
                                         height: 48,
                                         decoration: BoxDecoration(

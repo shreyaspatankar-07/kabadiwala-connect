@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
@@ -41,6 +43,11 @@ class AddLotScreen extends StatefulWidget {
     this.initialCategory,
     this.initialPublicCode,
     this.initialPhotoUrl,
+    this.initialPhotoUrls,
+    this.initialLatitude,
+    this.initialLongitude,
+    this.initialAddress,
+    this.initialWeightKg,
     this.showAppBar = true,
   });
 
@@ -56,6 +63,11 @@ class AddLotScreen extends StatefulWidget {
   final String? initialCategory;
   final String? initialPublicCode;
   final String? initialPhotoUrl;
+  final List<String>? initialPhotoUrls;
+  final double? initialLatitude;
+  final double? initialLongitude;
+  final String? initialAddress;
+  final double? initialWeightKg;
   final bool showAppBar;
 
   @override
@@ -117,6 +129,47 @@ class _AddLotScreenState extends State<AddLotScreen> {
     if (widget.initialCategory != null && widget.initialCategory!.isNotEmpty) {
       _selectedCategory = widget.initialCategory!;
     }
+    if (widget.initialWeightKg != null && widget.initialWeightKg! > 0) {
+      _weightInputString = widget.initialWeightKg!.toStringAsFixed(
+          widget.initialWeightKg!.truncateToDouble() == widget.initialWeightKg! ? 0 : 1);
+    }
+    if (widget.initialLatitude != null &&
+        widget.initialLongitude != null &&
+        (widget.initialLatitude!.abs() >= 0.001 ||
+            widget.initialLongitude!.abs() >= 0.001)) {
+      _currentLocation = CollectorLocation(
+        district: widget.initialAddress ?? 'Pickup Location',
+        locality: widget.initialAddress,
+        latitude: widget.initialLatitude!,
+        longitude: widget.initialLongitude!,
+        isFallback: false,
+        source: 'pickup',
+      );
+    }
+    final seedUrls = <String>[
+      ...(widget.initialPhotoUrls ?? const <String>[]),
+      if (widget.initialPhotoUrl != null &&
+          widget.initialPhotoUrl!.isNotEmpty &&
+          !(widget.initialPhotoUrls ?? const <String>[]).contains(widget.initialPhotoUrl))
+        widget.initialPhotoUrl!,
+    ].take(4).toList();
+    for (int i = 0; i < seedUrls.length; i++) {
+      final url = seedUrls[i];
+      final hash = sha256.convert(utf8.encode(url)).toString();
+      _currentPhotos.add(
+        ProcessedPhoto(
+          id: 'PICKUP_PHOTO_${i + 1}',
+          localFilePath: url,
+          sha256Hash: hash,
+          bytes: Uint8List(0),
+          sizeBytes: 0,
+          capturedAt: DateTime.now(),
+          latitude: widget.initialLatitude,
+          longitude: widget.initialLongitude,
+          locationString: widget.initialAddress,
+        ),
+      );
+    }
     _classifier = widget.materialClassifier ?? MaterialClassifier();
     _locationService = widget.locationService ?? const LocationService();
     _scaleService = widget.scaleService ??
@@ -174,11 +227,13 @@ class _AddLotScreenState extends State<AddLotScreen> {
     _predictedCategories =
         await _classifier.predictTop3(hintCategory: _selectedCategory);
 
-    final loc = await _locationService.getCurrentOrFallbackLocation();
-    if (mounted) {
-      setState(() {
-        _currentLocation = loc;
-      });
+    if (_currentLocation == null) {
+      final loc = await _locationService.getCurrentOrFallbackLocation();
+      if (mounted) {
+        setState(() {
+          _currentLocation = loc;
+        });
+      }
     }
 
     try {
