@@ -462,14 +462,17 @@ class _EarningsScreenState extends State<EarningsScreen> {
 
   IconData _getCategoryIcon(String category) {
     final cat = category.toLowerCase();
-    if (cat.contains('pcb') || cat.contains('circuit'))
+    if (cat.contains('pcb') || cat.contains('circuit')) {
       return Icons.memory_rounded;
+    }
     if (cat.contains('batt')) return Icons.battery_charging_full_rounded;
-    if (cat.contains('cable') || cat.contains('wire'))
+    if (cat.contains('cable') || cat.contains('wire')) {
       return Icons.cable_rounded;
+    }
     if (cat.contains('crt') || cat.contains('tv')) return Icons.tv_rounded;
-    if (cat.contains('lcd') || cat.contains('screen'))
+    if (cat.contains('lcd') || cat.contains('screen')) {
       return Icons.tablet_rounded;
+    }
     if (cat.contains('motor')) return Icons.electric_meter_rounded;
     return Icons.recycling_rounded;
   }
