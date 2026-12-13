@@ -31,9 +31,6 @@ class SyncEngineState {
   bool get isSyncing => status == SyncStatus.syncing;
 }
 
-/// Offline-first Sync Engine following /docs/OFFLINE_STRATEGY.md.
-/// Listens to network connectivity & Supabase Realtime changes, maintains exponential
-/// backoff, and synchronizes outbound queue and inbound cached data.
 class SyncEngine {
   SyncEngine({
     required AppDatabase db,
@@ -234,7 +231,6 @@ class SyncEngine {
     return result ?? 0;
   }
 
-  /// Trigger sync with exponential backoff on failure
   Future<void> triggerSync() async {
     if (_currentState.status == SyncStatus.syncing) return;
 
@@ -293,8 +289,6 @@ class SyncEngine {
             .timeout(const Duration(seconds: 8));
 
         if (response.statusCode == 200 || response.statusCode == 201) {
-          debugPrint(
-              '[SyncEngine] Push succeeded: ${pendingEntries.length} ops sent to $base/sync/push');
           for (final entry in pendingEntries) {
             await (_db.update(_db.syncQueueEntries)
                   ..where((e) => e.clientTxId.equals(entry.clientTxId)))
@@ -311,11 +305,8 @@ class SyncEngine {
           }
           pushSucceeded = true;
           break;
-        } else {
-          debugPrint('[SyncEngine] Push non-200 from $base: status=${response.statusCode}');
         }
       } catch (e) {
-        debugPrint('[SyncEngine] Push failed on $base: $e');
         lastException = e is Exception ? e : Exception(e.toString());
       }
     }
@@ -327,6 +318,7 @@ class SyncEngine {
 
   Future<void> _pullServerUpdates() async {
     final headers = await SessionService.getAuthHeaders();
+    final activeCollectorId = await SessionService.getOrCreateCollectorId();
 
     for (final base in _candidateUrls) {
       try {
@@ -372,7 +364,7 @@ class SyncEngine {
                 );
           }
 
-          // 3. Recyclers directory — replace stale cached buyers with authoritative server list
+          // 3. Recyclers directory
           final recyclers = data['recyclers'] as List<dynamic>? ?? [];
           if (recyclers.isNotEmpty) {
             await _db.delete(_db.cachedRecyclers).go();
@@ -404,7 +396,7 @@ class SyncEngine {
                 );
           }
 
-          // 4. Collector's synced lots
+          // 4. Collector's synced lots (including recycler_confirmed updates)
           final myLots = data['my_lots'] as List<dynamic>? ?? [];
           for (final l in myLots) {
             if (l is! Map<String, dynamic>) continue;
@@ -414,35 +406,75 @@ class SyncEngine {
                   ..where((t) => t.lotId.equals(lotId)))
                 .getSingleOrNull();
             final remoteCode = l['handover_ref_no']?.toString();
+            final serverCollectorId = l['collector_id']?.toString() ?? '';
+            final resolvedCollectorId = existingTx?.collectorId.isNotEmpty == true
+                ? existingTx!.collectorId
+                : (serverCollectorId.isNotEmpty ? serverCollectorId : activeCollectorId);
+
             await _db.into(_db.localTransactions).insertOnConflictUpdate(
                   LocalTransactionsCompanion.insert(
                     lotId: lotId,
-                    clientLotUuid: l['client_lot_id']?.toString() ?? lotId,
-                    collectorId: l['collector_id']?.toString() ?? '',
+                    clientLotUuid: l['client_lot_id']?.toString() ??
+                        existingTx?.clientLotUuid ??
+                        lotId,
+                    collectorId: resolvedCollectorId,
                     category: PriceRepository.normalizeCategory(
-                        l['category']?.toString() ?? 'Other'),
-                    weightKg: (l['weight_kg'] as num?)?.toDouble() ?? 0.0,
-                    quotedPrice: (l['quoted_price'] as num?)?.toDouble() ?? 0.0,
-                    finalPrice: Value((l['final_price'] as num?)?.toDouble()),
-                    recyclerId: Value(l['recycler_id']?.toString()),
+                        l['category']?.toString() ?? existingTx?.category ?? 'Other'),
+                    weightKg: (l['weight_kg'] as num?)?.toDouble() ??
+                        existingTx?.weightKg ??
+                        0.0,
+                    quotedPrice: (l['quoted_price'] as num?)?.toDouble() ??
+                        existingTx?.quotedPrice ??
+                        0.0,
+                    finalPrice: Value(
+                      (l['final_price'] as num?)?.toDouble() ?? existingTx?.finalPrice,
+                    ),
+                    recyclerId: Value(
+                      l['recycler_id']?.toString() ?? existingTx?.recyclerId,
+                    ),
                     handoverCode: Value(
                       (remoteCode != null && remoteCode.isNotEmpty)
                           ? remoteCode
                           : existingTx?.handoverCode,
                     ),
                     qrPayload: Value(existingTx?.qrPayload),
-                    collectorConfirmed: Value(l['collector_confirmed'] == true),
-                    recyclerConfirmed: Value(l['recycler_confirmed'] == true),
-                    collectionLat: (l['collection_lat'] as num?)?.toDouble() ?? 0.0,
-                    collectionLng: (l['collection_lng'] as num?)?.toDouble() ?? 0.0,
-                    handoverLat: Value((l['handover_lat'] as num?)?.toDouble()),
-                    handoverLng: Value((l['handover_lng'] as num?)?.toDouble()),
-                    createdAt:
-                        DateTime.tryParse(l['created_at']?.toString() ?? '') ?? DateTime.now(),
-                    handoverAt:
-                        Value(DateTime.tryParse(l['handover_at']?.toString() ?? '')),
-                    paymentStatus: Value(l['payment_status']?.toString() ?? 'pending'),
-                    transactionStatus: Value(l['transaction_status']?.toString() ?? 'draft'),
+                    collectorConfirmed: Value(
+                      (l['collector_confirmed'] == true) ||
+                          (existingTx?.collectorConfirmed ?? false),
+                    ),
+                    recyclerConfirmed: Value(
+                      (l['recycler_confirmed'] == true) ||
+                          (existingTx?.recyclerConfirmed ?? false),
+                    ),
+                    collectionLat: (l['collection_lat'] as num?)?.toDouble() ??
+                        existingTx?.collectionLat ??
+                        0.0,
+                    collectionLng: (l['collection_lng'] as num?)?.toDouble() ??
+                        existingTx?.collectionLng ??
+                        0.0,
+                    handoverLat: Value(
+                      (l['handover_lat'] as num?)?.toDouble() ?? existingTx?.handoverLat,
+                    ),
+                    handoverLng: Value(
+                      (l['handover_lng'] as num?)?.toDouble() ?? existingTx?.handoverLng,
+                    ),
+                    createdAt: DateTime.tryParse(l['created_at']?.toString() ?? '') ??
+                        existingTx?.createdAt ??
+                        DateTime.now(),
+                    handoverAt: Value(
+                      DateTime.tryParse(l['handover_at']?.toString() ?? '') ??
+                          existingTx?.handoverAt,
+                    ),
+                    paymentStatus: Value(
+                      l['payment_status']?.toString() ??
+                          existingTx?.paymentStatus ??
+                          'pending',
+                    ),
+                    transactionStatus: Value(
+                      l['transaction_status']?.toString() ??
+                          existingTx?.transactionStatus ??
+                          'draft',
+                    ),
                     anomalyFlag: Value(l['anomaly_flag'] == true),
                     anomalyReason: Value(l['anomaly_reason']?.toString()),
                     isSynced: const Value(true),
@@ -460,7 +492,7 @@ class SyncEngine {
             await _db.into(_db.localLedger).insertOnConflictUpdate(
                   LocalLedgerCompanion.insert(
                     id: entryId,
-                    collectorId: entry['collector_id']?.toString() ?? '',
+                    collectorId: entry['collector_id']?.toString() ?? activeCollectorId,
                     lotId: Value(entry['lot_id']?.toString()),
                     entryType: entry['entry_type']?.toString() ?? 'credit',
                     amount: (entry['amount'] as num?)?.toDouble() ?? 0.0,
@@ -474,7 +506,7 @@ class SyncEngine {
                 );
           }
 
-          break; // Pull succeeded on this URL
+          break;
         }
       } catch (e) {
         debugPrint('[SyncEngine] Pull failed on $base (using offline cache): $e');
@@ -493,8 +525,6 @@ class SyncEngine {
     final jitter = Random().nextInt(3);
     final duration = Duration(seconds: delaySeconds + jitter);
 
-    debugPrint(
-        '[SyncEngine] Backoff retry scheduled in ${duration.inSeconds}s (attempt $_consecutiveFailures)');
     _backoffTimer = Timer(duration, () {
       triggerSync();
     });

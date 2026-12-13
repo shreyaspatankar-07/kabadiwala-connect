@@ -39,6 +39,47 @@ class PickupAlertDialog extends StatelessWidget {
     return 'नवीन पिकअप विनंती उपलब्ध आहे — $dist किलोमीटर दूर, $cats.';
   }
 
+  Future<void> _openGoogleMaps(BuildContext context) async {
+    final nav = navigationService ?? NavigationService();
+    bool launched = await nav.launchTurnByTurnNavigation(
+      latitude: pickup.latitude,
+      longitude: pickup.longitude,
+      destinationLabel: pickup.addressText,
+    );
+
+    if (!launched) {
+      // Fallback: open Google Maps directions URL directly in external browser/Maps app
+      final destination = (pickup.latitude != 0.0 || pickup.longitude != 0.0)
+          ? '${pickup.latitude},${pickup.longitude}'
+          : Uri.encodeComponent(pickup.addressText ?? 'Mumbai, Maharashtra');
+      final webDirUri = Uri.parse(
+        'https://www.google.com/maps/dir/?api=1&destination=$destination&travelmode=driving',
+      );
+      try {
+        launched =
+            await launchUrl(webDirUri, mode: LaunchMode.externalApplication);
+      } catch (_) {
+        launched = false;
+      }
+    }
+
+    if (!launched && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            locale == 'mr'
+                ? 'Google Maps उघडता आले नाही. कृपया इंटरनेट व Maps तपासा.'
+                : (locale == 'hi'
+                    ? 'Google Maps नहीं खुल सका। कृपया इंटरनेट और Maps जांचें।'
+                    : 'Could not open Google Maps. Check internet connection or Maps app.'),
+          ),
+          backgroundColor: Colors.orange.shade800,
+          duration: const Duration(seconds: 4),
+        ),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final isAccepted =
@@ -56,7 +97,6 @@ class PickupAlertDialog extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // Top Header with Audio Read-Out
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
@@ -113,8 +153,6 @@ class PickupAlertDialog extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 12),
-
-              // Citizen Scrap Photos Gallery (1 to 4 photos with Tap to Zoom & Estimated Weight Category)
               if (pickup.photoUrls.isNotEmpty) ...[
                 SizedBox(
                   height: 132,
@@ -220,7 +258,6 @@ class PickupAlertDialog extends StatelessWidget {
                 ),
                 const SizedBox(height: 12),
               ],
-
               if (pickup.weightCategory != null &&
                   pickup.weightCategory!.isNotEmpty) ...[
                 Container(
@@ -256,8 +293,6 @@ class PickupAlertDialog extends StatelessWidget {
                 ),
                 const SizedBox(height: 12),
               ],
-
-              // Citizen name (customer_name) with fallback
               Row(
                 children: [
                   Icon(Icons.person, size: 18, color: Colors.grey.shade700),
@@ -283,8 +318,6 @@ class PickupAlertDialog extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 12),
-
-              // Distance & Location Card
               Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
@@ -353,8 +386,6 @@ class PickupAlertDialog extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 12),
-
-              // Call Citizen Button (Direct Dial)
               if (pickup.citizenPhone != null &&
                   pickup.citizenPhone!.isNotEmpty) ...[
                 SizedBox(
@@ -387,8 +418,6 @@ class PickupAlertDialog extends StatelessWidget {
                 ),
                 const SizedBox(height: 12),
               ],
-
-              // Categories Chips (if any categorized)
               if (pickup.categories.isNotEmpty) ...[
                 Wrap(
                   spacing: 8,
@@ -412,12 +441,9 @@ class PickupAlertDialog extends StatelessWidget {
                 ),
                 const SizedBox(height: 14),
               ],
-
-              // ACTION BUTTONS (Min 56dp height)
               if (!isAccepted) ...[
                 Row(
                   children: [
-                    // Decline Button (Red Cross)
                     Expanded(
                       child: SizedBox(
                         height: 56,
@@ -441,7 +467,6 @@ class PickupAlertDialog extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: 12),
-                    // Accept Button (Green Checkmark)
                     Expanded(
                       flex: 2,
                       child: SizedBox(
@@ -470,7 +495,6 @@ class PickupAlertDialog extends StatelessWidget {
                   ],
                 ),
               ] else ...[
-                // Accepted Flow: Turn-by-turn Navigation & Arrived / Start Weighing Button
                 SizedBox(
                   height: 56,
                   child: ElevatedButton.icon(
@@ -481,28 +505,7 @@ class PickupAlertDialog extends StatelessWidget {
                       shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(14)),
                     ),
-                    onPressed: () async {
-                      final nav = navigationService ?? NavigationService();
-                      final launched = await nav.launchTurnByTurnNavigation(
-                        latitude: pickup.latitude,
-                        longitude: pickup.longitude,
-                      );
-                      if (!launched) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text(
-                              locale == 'mr'
-                                  ? 'थेट नेव्हिगेशनसाठी इंटरनेट आवश्यक आहे.'
-                                  : (locale == 'hi'
-                                      ? 'नेविगेशन के लिए इंटरनेट आवश्यक है।'
-                                      : 'Turn-by-turn navigation needs an internet connection.'),
-                            ),
-                            backgroundColor: Colors.orange.shade800,
-                            duration: const Duration(seconds: 4),
-                          ),
-                        );
-                      }
-                    },
+                    onPressed: () => _openGoogleMaps(context),
                     icon: const Icon(Icons.navigation, size: 24),
                     label: Text(
                       locale == 'mr'

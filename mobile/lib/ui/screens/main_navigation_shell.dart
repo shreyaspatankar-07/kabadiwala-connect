@@ -4,6 +4,7 @@ import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:drift/drift.dart' show Value, countAll;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../core/audio/audio_service.dart';
 import '../../core/auth/session_service.dart';
@@ -37,8 +38,6 @@ import 'safety_screen.dart';
 /// 3. Earnings (कमाई)
 /// 4. Safety (सुरक्षा)
 /// 5. Profile (प्रोफाइल / प्रोफ़ाइल / Profile)
-/// Includes persistent speaker button, reactive language switcher, sync badge,
-/// and Supabase Realtime pickup dispatch notifications.
 class MainNavigationShell extends StatefulWidget {
   const MainNavigationShell({
     super.key,
@@ -66,6 +65,8 @@ class MainNavigationShell extends StatefulWidget {
 }
 
 class _MainNavigationShellState extends State<MainNavigationShell> {
+  static const String _handledPickupsPrefsKey = 'kc_handled_pickup_ids_v1';
+
   int _currentIndex = 0;
   bool _isOnline = true;
   int _pendingCount = 0;
@@ -86,6 +87,7 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
   bool _isPickupDialogOpen = false;
   bool _isSettlementDialogOpen = false;
   final Set<String> _promptedSettlementLotIds = <String>{};
+  final Set<String> _handledPickupIds = <String>{};
 
   final List<String> _tabPromptKeys = [
     'tabAddLot',
@@ -138,26 +140,59 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
     _initConnectivityAndPending();
 
     if (!_isTestEnv) {
-      try {
-        _syncEngine = SyncEngine(db: _db, serverBaseUrl: AppConfig.apiBaseUrl);
-        _syncSub = _syncEngine!.stateStream.listen((state) {
-          if (!mounted) return;
-          setState(() {
-            _isOnline = state.isOnline;
-            _pendingCount = state.pendingQueueCount;
+      _loadHandledPickups().then((_) {
+        if (!mounted) return;
+        try {
+          _syncEngine =
+              SyncEngine(db: _db, serverBaseUrl: AppConfig.apiBaseUrl);
+          _syncSub = _syncEngine!.stateStream.listen((state) {
+            if (!mounted) return;
+            setState(() {
+              _isOnline = state.isOnline;
+              _pendingCount = state.pendingQueueCount;
+            });
+            unawaited(_checkPendingSettlementDialogs());
           });
-        });
-      } catch (e) {
-        debugPrint('[MainNavigationShell] SyncEngine init fallback: $e');
-      }
-      _initRealtimePickupSubscription();
-      _initRealtimeSettlementSubscription();
-      _startPickupPolling();
+        } catch (e) {
+          debugPrint('[MainNavigationShell] SyncEngine init fallback: $e');
+        }
+        _initRealtimePickupSubscription();
+        _initRealtimeSettlementSubscription();
+        _startPickupPolling();
+      });
     }
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       unawaited(widget.audioService.speakPrompt(_tabPromptKeys[_currentIndex]));
     });
+  }
+
+  Future<void> _loadHandledPickups() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getStringList(_handledPickupsPrefsKey) ?? const [];
+      _handledPickupIds.addAll(saved);
+    } catch (_) {}
+  }
+
+  Future<void> _markPickupHandled(PickupRequestDto pickup) async {
+    _handledPickupIds.add(pickup.id);
+    if (pickup.publicCode.isNotEmpty) {
+      _handledPickupIds.add(pickup.publicCode);
+    }
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(
+        _handledPickupsPrefsKey,
+        _handledPickupIds.toList(),
+      );
+    } catch (_) {}
+  }
+
+  bool _isPickupHandled(PickupRequestDto pickup) {
+    return _handledPickupIds.contains(pickup.id) ||
+        (pickup.publicCode.isNotEmpty &&
+            _handledPickupIds.contains(pickup.publicCode));
   }
 
   @override
@@ -176,10 +211,16 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
     _pickupPollTimer?.cancel();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       unawaited(_pollForNewPickups());
+      unawaited(_checkPendingSettlementDialogs());
     });
     _pickupPollTimer = Timer.periodic(
       const Duration(seconds: 12),
-      (_) => unawaited(_pollForNewPickups()),
+      (_) {
+        unawaited(_pollForNewPickups());
+        if (_syncEngine != null) {
+          unawaited(_syncEngine!.triggerSync());
+        }
+      },
     );
   }
 
@@ -190,19 +231,47 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
       final loc = await const LocationService().getCurrentOrFallbackLocation();
       final queryLat = loc.latitude != 0.0 ? loc.latitude : 19.0760;
       final queryLng = loc.longitude != 0.0 ? loc.longitude : 72.8777;
-      await notifier.fetchNearbyPickups(
+      final nearby = await notifier.fetchNearbyPickups(
         lat: queryLat,
         lng: queryLng,
         radiusMeters: 50000.0,
-        playAudioAlert: true,
+        playAudioAlert: false,
       );
-      final incoming = notifier.currentState.latestNewPickup;
+
+      // Pick first unhandled CREATED request (ignoring already accepted/declined IDs)
+      PickupRequestDto? incoming;
+      final candidate = notifier.currentState.latestNewPickup;
+      if (candidate != null &&
+          candidate.status == 'CREATED' &&
+          !_isPickupHandled(candidate)) {
+        incoming = candidate;
+      } else {
+        for (final item in nearby) {
+          if (item.status == 'CREATED' && !_isPickupHandled(item)) {
+            incoming = item;
+            break;
+          }
+        }
+      }
+
       if (incoming != null && mounted && !_isPickupDialogOpen) {
+        await _markPickupHandled(incoming);
         unawaited(HapticService.heavyImpact());
+        unawaited(
+          widget.audioService.speak(
+            _activeLocale == 'mr'
+                ? 'नवीन घरपोच पिकअप विनंती आली आहे.'
+                : (_activeLocale == 'hi'
+                    ? 'नई डोरस्टेप पिकअप रिक्वेस्ट आई है।'
+                    : 'New doorstep pickup request received.'),
+            localeOverride: _activeLocale,
+          ),
+        );
+        if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             backgroundColor: AppTheme.greenGoEarn,
-            duration: const Duration(seconds: 6),
+            duration: const Duration(seconds: 5),
             content: Text(
               _activeLocale == 'mr'
                   ? 'नवीन घरपोच पिकअप विनंती: ${incoming.addressText ?? incoming.publicCode}'
@@ -215,7 +284,7 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
               textColor: Colors.white,
               onPressed: () {
                 if (mounted && !_isPickupDialogOpen) {
-                  _showPickupAlertDialog(context, _activeLocale, incoming);
+                  _showPickupAlertDialog(context, _activeLocale, incoming!);
                 }
               },
             ),
@@ -225,6 +294,32 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
       }
     } catch (e) {
       debugPrint('[MainNavigationShell] _pollForNewPickups error: $e');
+    }
+  }
+
+  /// Checks local Drift DB (updated by SyncEngine pull) for any lot where the
+  /// Authorized Recycler has confirmed handover but the Collector has not yet
+  /// double-confirmed payment receipt.
+  Future<void> _checkPendingSettlementDialogs() async {
+    if (!mounted || _isTestEnv || _isSettlementDialogOpen) return;
+    try {
+      final lots = await _db.select(_db.localTransactions).get();
+      for (final lot in lots) {
+        if (lot.recyclerConfirmed &&
+            !lot.collectorConfirmed &&
+            !_promptedSettlementLotIds.contains(lot.lotId)) {
+          final amount = lot.finalPrice ?? lot.quotedPrice;
+          await _showSettlementConfirmDialog(
+            lot.lotId,
+            amount,
+            lot.paymentStatus,
+          );
+          break;
+        }
+      }
+    } catch (e) {
+      debugPrint(
+          '[MainNavigationShell] _checkPendingSettlementDialogs error: $e');
     }
   }
 
@@ -249,11 +344,11 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
                   !collectorConf &&
                   !_isSettlementDialogOpen &&
                   !_promptedSettlementLotIds.contains(lotId)) {
-                final amount =
-                    (rec['final_price'] as num?)?.toDouble() ??
+                final amount = (rec['final_price'] as num?)?.toDouble() ??
                     (rec['quoted_price'] as num?)?.toDouble() ??
                     0.0;
-                final payMode = rec['payment_status']?.toString() ?? 'cash_received';
+                final payMode =
+                    rec['payment_status']?.toString() ?? 'cash_received';
                 WidgetsBinding.instance.addPostFrameCallback((_) {
                   if (mounted && !_isSettlementDialogOpen) {
                     _showSettlementConfirmDialog(lotId, amount, payMode);
@@ -314,7 +409,11 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
                 foregroundColor: Colors.white,
               ),
               onPressed: () async {
-                await OfflineHandoverService(_db).collectorConfirmSettlement(lotId);
+                await OfflineHandoverService(_db)
+                    .collectorConfirmSettlement(lotId);
+                if (_syncEngine != null) {
+                  unawaited(_syncEngine!.triggerSync());
+                }
                 if (ctx.mounted) Navigator.pop(ctx);
               },
               icon: const Icon(Icons.verified_rounded),
@@ -341,14 +440,18 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
       _pickupRealtimeChannel = client
           .channel('mobile-pickup-requests')
           .onPostgresChanges(
-            event: PostgresChangeEvent.all,
+            event: PostgresChangeEvent.insert,
             schema: 'public',
             table: 'pickup_requests',
             callback: (payload) {
               if (!mounted || payload.newRecord.isEmpty) return;
               final notifier = _resolvePickupNotifier();
               final incoming = notifier.ingestRealtimeRecord(payload.newRecord);
-              if (incoming != null && !_isPickupDialogOpen) {
+              if (incoming != null &&
+                  incoming.status == 'CREATED' &&
+                  !_isPickupHandled(incoming) &&
+                  !_isPickupDialogOpen) {
+                unawaited(_markPickupHandled(incoming));
                 WidgetsBinding.instance.addPostFrameCallback((_) {
                   if (mounted && !_isPickupDialogOpen) {
                     _showPickupAlertDialog(context, _activeLocale, incoming);
@@ -573,7 +676,6 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
             style: const TextStyle(fontWeight: FontWeight.w900),
           ),
           actions: [
-            // Reactive Language Switcher (TC-A02)
             PopupMenuButton<String>(
               key: const Key('shell_language_switcher'),
               tooltip: 'Switch Language',
@@ -667,6 +769,7 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
                     try {
                       if (_syncEngine != null) {
                         await _syncEngine!.triggerSync();
+                        await _checkPendingSettlementDialogs();
                       } else {
                         await _priceRepo.fetchLatestPricesFromServer();
                       }
@@ -740,7 +843,6 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
     );
   }
 
-  // Child Tab Builders (nested AppBars disabled cleanly inside shell)
   Widget _buildAddLotTab(BuildContext context, String locale) {
     return AddLotScreen(
       audioService: widget.audioService,
@@ -791,9 +893,6 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
     );
   }
 
-  // ---------------------------------------------------------------------------
-  // Live Doorstep Citizen Pickup Dispatch via pickupDispatchProvider
-  // ---------------------------------------------------------------------------
   Future<void> _checkDoorstepPickups(
       BuildContext context, String locale) async {
     final notifier = _resolvePickupNotifier();
@@ -811,8 +910,18 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
 
     if (!mounted || !context.mounted) return;
 
-    final target = notifier.currentState.activePickup ??
-        (nearby.isNotEmpty ? nearby.first : null);
+    // Prefer active accepted pickup first, then first unhandled CREATED pickup
+    PickupRequestDto? target = notifier.currentState.activePickup;
+    if (target == null) {
+      for (final item in nearby) {
+        if (!_isPickupHandled(item)) {
+          target = item;
+          break;
+        }
+      }
+      target ??= nearby.isNotEmpty ? nearby.first : null;
+    }
+
     if (target == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -852,6 +961,7 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
               audioService: widget.audioService,
               locale: locale,
               onAccept: () async {
+                await _markPickupHandled(dialogPickup);
                 await notifier.acceptPickup(dialogPickup);
                 setDialogState(() {
                   dialogPickup = notifier.currentState.activePickup ??
@@ -874,9 +984,10 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
                       );
                 });
               },
-              onDecline: () {
+              onDecline: () async {
+                await _markPickupHandled(dialogPickup);
                 notifier.dismissAlert(dialogPickup.id);
-                Navigator.pop(dialogCtx);
+                if (dialogCtx.mounted) Navigator.pop(dialogCtx);
                 widget.audioService.speak(
                   locale == 'mr'
                       ? 'पिकअप नाकारले आहे.'
@@ -887,6 +998,7 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
                 );
               },
               onArrived: () async {
+                await _markPickupHandled(dialogPickup);
                 await notifier.markArrived(dialogPickup.id);
                 if (!dialogCtx.mounted || !context.mounted) return;
                 Navigator.pop(dialogCtx);

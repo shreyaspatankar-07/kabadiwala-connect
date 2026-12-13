@@ -6,6 +6,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../../core/audio/audio_service.dart';
 import '../../core/auth/session_service.dart';
+import '../../core/config/app_config.dart';
 import '../../core/handover/offline_handover_service.dart';
 import '../../core/haptics/haptic_service.dart';
 import '../../core/pdf/pdf_statement_generator.dart';
@@ -13,6 +14,7 @@ import '../../core/sharing/share_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../../data/local_database.dart';
 import '../../data/repositories/ledger_repository.dart';
+import '../../data/sync/sync_engine.dart';
 import '../widgets/speaker_button.dart';
 import 'handover_initiate_screen.dart';
 
@@ -103,7 +105,8 @@ class _EarningsScreenState extends State<EarningsScreen> {
     _overviewSub?.cancel();
     _lotsSub?.cancel();
 
-    _overviewSub = _ledgerRepo.watchDetailedOverview(_activeCollectorId).listen((data) {
+    _overviewSub =
+        _ledgerRepo.watchDetailedOverview(_activeCollectorId).listen((data) {
       if (mounted) {
         setState(() {
           _overview = data;
@@ -126,6 +129,15 @@ class _EarningsScreenState extends State<EarningsScreen> {
   }
 
   Future<void> _loadOverview() async {
+    if (!WidgetsBinding.instance.runtimeType.toString().contains('Test')) {
+      try {
+        final sync =
+            SyncEngine(db: widget.db, serverBaseUrl: AppConfig.apiBaseUrl);
+        await sync.triggerSync();
+        sync.dispose();
+      } catch (_) {}
+    }
+
     final data = await _ledgerRepo.getDetailedOverview(_activeCollectorId);
     final lots = await (widget.db.select(widget.db.localTransactions)
           ..where((t) => t.collectorId.equals(_activeCollectorId))
@@ -179,7 +191,8 @@ class _EarningsScreenState extends State<EarningsScreen> {
 
     final now = DateTime.now();
     final fromDate = now.subtract(const Duration(days: 30));
-    final refNo = 'STMT-KC-${now.month}${now.day}-${_overview!.transactions.length}';
+    final refNo =
+        'STMT-KC-${now.month}${now.day}-${_overview!.transactions.length}';
 
     try {
       final file = await PdfStatementGenerator.generateEarningsStatementPdf(
@@ -204,7 +217,6 @@ class _EarningsScreenState extends State<EarningsScreen> {
 
       widget.onPdfExported?.call(file.path);
 
-      // Trigger native Android share sheet allowing view, download, or WhatsApp
       try {
         final shareText = isMr
             ? 'कबाडीवाला कनेक्ट - ई-कचरा कमाई पावती ($refNo)'
@@ -224,10 +236,12 @@ class _EarningsScreenState extends State<EarningsScreen> {
     }
   }
 
-  void _showPdfDialog(BuildContext context, String filePath, [String? statementRef]) {
+  void _showPdfDialog(BuildContext context, String filePath,
+      [String? statementRef]) {
     final isMr = widget.locale == 'mr';
     final isHi = widget.locale == 'hi';
-    final statementRefNo = statementRef ?? 'STMT-${DateTime.now().millisecondsSinceEpoch % 10000}';
+    final statementRefNo =
+        statementRef ?? 'STMT-${DateTime.now().millisecondsSinceEpoch % 10000}';
 
     showDialog(
       context: context,
@@ -241,14 +255,18 @@ class _EarningsScreenState extends State<EarningsScreen> {
             children: [
               Row(
                 children: [
-                  const Icon(Icons.picture_as_pdf_rounded, color: Color(0xFFDC2626), size: 28),
+                  const Icon(Icons.picture_as_pdf_rounded,
+                      color: Color(0xFFDC2626), size: 28),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
                       isMr
                           ? 'अधिकृत कमाई पावती'
-                          : (isHi ? 'आधिकारिक आय विवरण' : 'Official Earnings Statement'),
-                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900),
+                          : (isHi
+                              ? 'आधिकारिक आय विवरण'
+                              : 'Official Earnings Statement'),
+                      style: const TextStyle(
+                          fontSize: 16, fontWeight: FontWeight.w900),
                     ),
                   ),
                 ],
@@ -266,51 +284,67 @@ class _EarningsScreenState extends State<EarningsScreen> {
                   children: [
                     Text(
                       '${isMr ? 'कलेक्टर आयडी' : (isHi ? 'कलेक्टर आईडी' : 'Collector ID')}: $_activeCollectorId',
-                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                      style: const TextStyle(
+                          fontWeight: FontWeight.bold, fontSize: 13),
                     ),
                     const SizedBox(height: 4),
                     Text(
                       '${isMr ? 'कालावधी' : (isHi ? 'अवधि' : 'Period')}: ${DateTime.now().subtract(const Duration(days: 30)).toString().split(' ')[0]} to ${DateTime.now().toString().split(' ')[0]}',
-                      style: const TextStyle(fontSize: 12, color: AppTheme.textMuted),
+                      style: const TextStyle(
+                          fontSize: 12, color: AppTheme.textMuted),
                     ),
                     const Divider(height: 16),
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text(isMr ? 'एकूण उलाढाल:' : (isHi ? 'कुल कारोबार:' : 'Total Volume:'),
-                            style: const TextStyle(fontWeight: FontWeight.bold)),
+                        Text(
+                            isMr
+                                ? 'एकूण उलाढाल:'
+                                : (isHi ? 'कुल कारोबार:' : 'Total Volume:'),
+                            style:
+                                const TextStyle(fontWeight: FontWeight.bold)),
                         Text('₹${_overview?.allTimeTotal.toStringAsFixed(0)}',
                             style: const TextStyle(
-                                fontWeight: FontWeight.w900, color: AppTheme.greenGoEarn)),
+                                fontWeight: FontWeight.w900,
+                                color: AppTheme.greenGoEarn)),
                       ],
                     ),
                     const SizedBox(height: 6),
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text(isMr ? 'रोख मिळाली:' : (isHi ? 'नकद प्राप्त:' : 'Cash Received:'),
-                            style: const TextStyle(fontWeight: FontWeight.bold)),
+                        Text(
+                            isMr
+                                ? 'रोख मिळाली:'
+                                : (isHi ? 'नकद प्राप्त:' : 'Cash Received:'),
+                            style:
+                                const TextStyle(fontWeight: FontWeight.bold)),
                         Text('₹${_overview?.receivedAmount.toStringAsFixed(0)}',
                             style: const TextStyle(
-                                fontWeight: FontWeight.w800, color: Color(0xFF0284C7))),
+                                fontWeight: FontWeight.w800,
+                                color: Color(0xFF0284C7))),
                       ],
                     ),
                     const SizedBox(height: 6),
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text(isMr ? 'रक्कम येणे बाकी:' : (isHi ? 'बाकी राशि:' : 'Pending Dues:'),
-                            style: const TextStyle(fontWeight: FontWeight.bold)),
+                        Text(
+                            isMr
+                                ? 'रक्कम येणे बाकी:'
+                                : (isHi ? 'बाकी राशि:' : 'Pending Dues:'),
+                            style:
+                                const TextStyle(fontWeight: FontWeight.bold)),
                         Text('₹${_overview?.pendingAmount.toStringAsFixed(0)}',
                             style: const TextStyle(
-                                fontWeight: FontWeight.w800, color: Color(0xFFD97706))),
+                                fontWeight: FontWeight.w800,
+                                color: Color(0xFFD97706))),
                       ],
                     ),
                   ],
                 ),
               ),
               const SizedBox(height: 12),
-              // WhatsApp Share Action
               SizedBox(
                 width: double.infinity,
                 child: ElevatedButton.icon(
@@ -318,7 +352,8 @@ class _EarningsScreenState extends State<EarningsScreen> {
                   style: ElevatedButton.styleFrom(
                     backgroundColor: const Color(0xFF25D366),
                     foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14)),
                     padding: const EdgeInsets.symmetric(vertical: 13),
                   ),
                   onPressed: () async {
@@ -331,12 +366,14 @@ class _EarningsScreenState extends State<EarningsScreen> {
                               : 'Kabadiwala Connect - E-Waste Earnings Statement ($statementRefNo)'),
                     );
                   },
-                  icon: const Icon(Icons.chat_bubble_rounded, color: Colors.white, size: 20),
+                  icon: const Icon(Icons.chat_bubble_rounded,
+                      color: Colors.white, size: 20),
                   label: Text(
                     isMr
                         ? 'WhatsApp वर पाठवा'
                         : (isHi ? 'WhatsApp पर भेजें' : 'Share via WhatsApp'),
-                    style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 14),
+                    style: const TextStyle(
+                        fontWeight: FontWeight.w900, fontSize: 14),
                   ),
                 ),
               ),
@@ -348,7 +385,8 @@ class _EarningsScreenState extends State<EarningsScreen> {
                       style: OutlinedButton.styleFrom(
                         foregroundColor: const Color(0xFF0284C7),
                         side: const BorderSide(color: Color(0xFF0284C7)),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14)),
                         padding: const EdgeInsets.symmetric(vertical: 12),
                       ),
                       onPressed: () {
@@ -356,13 +394,18 @@ class _EarningsScreenState extends State<EarningsScreen> {
                           filePath: filePath,
                           text: isMr
                               ? 'माझे ई-कचरा कमाई विवरण'
-                              : (isHi ? 'मेरी ई-कचरा आय विवरण' : 'My E-Waste Earnings Statement'),
+                              : (isHi
+                                  ? 'मेरी ई-कचरा आय विवरण'
+                                  : 'My E-Waste Earnings Statement'),
                         );
                       },
                       icon: const Icon(Icons.share_rounded, size: 18),
                       label: Text(
-                        isMr ? 'इतर शेअर' : (isHi ? 'अन्य शेयर' : 'Other Share'),
-                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                        isMr
+                            ? 'इतर शेअर'
+                            : (isHi ? 'अन्य शेयर' : 'Other Share'),
+                        style: const TextStyle(
+                            fontWeight: FontWeight.bold, fontSize: 13),
                       ),
                     ),
                   ),
@@ -371,15 +414,19 @@ class _EarningsScreenState extends State<EarningsScreen> {
                     child: ElevatedButton.icon(
                       style: ElevatedButton.styleFrom(
                         backgroundColor: AppTheme.greenGoEarn,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14)),
                         padding: const EdgeInsets.symmetric(vertical: 12),
                       ),
                       onPressed: () => Navigator.pop(ctx),
-                      icon: const Icon(Icons.check_circle_rounded, color: Colors.white, size: 18),
+                      icon: const Icon(Icons.check_circle_rounded,
+                          color: Colors.white, size: 18),
                       label: Text(
                         isMr ? 'समजले' : (isHi ? 'समझ गया' : 'Done'),
                         style: const TextStyle(
-                            fontWeight: FontWeight.w900, color: Colors.white, fontSize: 14),
+                            fontWeight: FontWeight.w900,
+                            color: Colors.white,
+                            fontSize: 14),
                       ),
                     ),
                   ),
@@ -400,7 +447,9 @@ class _EarningsScreenState extends State<EarningsScreen> {
         ? (isMr ? 'रोख मिळाली' : (isHi ? 'नकद प्राप्त' : 'Cash Received'))
         : (item.paymentStatus == 'disputed'
             ? (isMr ? 'विवादित' : (isHi ? 'विवादित' : 'Disputed'))
-            : (isMr ? 'रक्कम येणे बाकी' : (isHi ? 'भुगतान बाकी' : 'Payment Pending')));
+            : (isMr
+                ? 'रक्कम येणे बाकी'
+                : (isHi ? 'भुगतान बाकी' : 'Payment Pending')));
 
     final speech = isMr
         ? '${item.category}: ${item.weightKg} किलो, ${item.recyclerName} कडून ${item.amount.toStringAsFixed(0)} रुपये, स्थिती: $statusText'
@@ -413,11 +462,14 @@ class _EarningsScreenState extends State<EarningsScreen> {
 
   IconData _getCategoryIcon(String category) {
     final cat = category.toLowerCase();
-    if (cat.contains('pcb') || cat.contains('circuit')) return Icons.memory_rounded;
+    if (cat.contains('pcb') || cat.contains('circuit'))
+      return Icons.memory_rounded;
     if (cat.contains('batt')) return Icons.battery_charging_full_rounded;
-    if (cat.contains('cable') || cat.contains('wire')) return Icons.cable_rounded;
+    if (cat.contains('cable') || cat.contains('wire'))
+      return Icons.cable_rounded;
     if (cat.contains('crt') || cat.contains('tv')) return Icons.tv_rounded;
-    if (cat.contains('lcd') || cat.contains('screen')) return Icons.tablet_rounded;
+    if (cat.contains('lcd') || cat.contains('screen'))
+      return Icons.tablet_rounded;
     if (cat.contains('motor')) return Icons.electric_meter_rounded;
     return Icons.recycling_rounded;
   }
@@ -428,13 +480,19 @@ class _EarningsScreenState extends State<EarningsScreen> {
     final isHi = widget.locale == 'hi';
 
     if (cat.contains('PCB')) {
-      return isMr ? 'सर्किट बोर्ड (PCB)' : (isHi ? 'सर्किट बोर्ड (PCB)' : 'Circuit Board (PCB)');
+      return isMr
+          ? 'सर्किट बोर्ड (PCB)'
+          : (isHi ? 'सर्किट बोर्ड (PCB)' : 'Circuit Board (PCB)');
     }
     if (cat.contains('CABLE') || cat.contains('WIRE')) {
-      return isMr ? 'तांब्याची केबल (Cables)' : (isHi ? 'तांबे की केबल (Cables)' : 'Copper Cables');
+      return isMr
+          ? 'तांब्याची केबल (Cables)'
+          : (isHi ? 'तांबे की केबल (Cables)' : 'Copper Cables');
     }
     if (cat.contains('BATT')) {
-      return isMr ? 'बॅटरी (Batteries)' : (isHi ? 'बैटरी (Batteries)' : 'Lithium Batteries');
+      return isMr
+          ? 'बॅटरी (Batteries)'
+          : (isHi ? 'बैटरी (Batteries)' : 'Lithium Batteries');
     }
     if (cat.contains('LCD') || cat.contains('SCREEN')) {
       return isMr
@@ -475,11 +533,11 @@ class _EarningsScreenState extends State<EarningsScreen> {
             onRefresh: _loadOverview,
             child: SingleChildScrollView(
               physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 12.0),
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 16.0, vertical: 12.0),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  // Top Segmented Switcher: [Earnings & Ledger] vs [My Lots]
                   Container(
                     margin: const EdgeInsets.only(bottom: 16),
                     padding: const EdgeInsets.all(4),
@@ -492,138 +550,136 @@ class _EarningsScreenState extends State<EarningsScreen> {
                         Expanded(
                           child: InkWell(
                             onTap: () {
-                                setState(() => _activeTab = 0);
-                                HapticService.selectionClick();
-                              },
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(vertical: 12),
-                                decoration: BoxDecoration(
-                                  color:
-                                      _activeTab == 0 ? AppTheme.greenGoEarn : Colors.transparent,
-                                  borderRadius: BorderRadius.circular(12),
-                                  boxShadow: _activeTab == 0
-                                      ? [
-                                          BoxShadow(
-                                              color: Colors.black.withValues(alpha: 0.1),
-                                              blurRadius: 4)
-                                        ]
-                                      : null,
-                                ),
-                                child: Text(
-                                  isMr
-                                      ? '💰 कमाई व हिशोब'
-                                      : (isHi ? '💰 मेरी कमाई' : '💰 Earnings & Ledger'),
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.w900,
-                                    color: _activeTab == 0 ? Colors.white : Colors.black87,
-                                    fontSize: 13,
-                                  ),
+                              setState(() => _activeTab = 0);
+                              HapticService.selectionClick();
+                            },
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(vertical: 12),
+                              decoration: BoxDecoration(
+                                color: _activeTab == 0
+                                    ? AppTheme.greenGoEarn
+                                    : Colors.transparent,
+                                borderRadius: BorderRadius.circular(12),
+                                boxShadow: _activeTab == 0
+                                    ? [
+                                        BoxShadow(
+                                            color: Colors.black
+                                                .withValues(alpha: 0.1),
+                                            blurRadius: 4)
+                                      ]
+                                    : null,
+                              ),
+                              child: Text(
+                                isMr
+                                    ? '💰 कमाई व हिशोब'
+                                    : (isHi
+                                        ? '💰 मेरी कमाई'
+                                        : '💰 Earnings & Ledger'),
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w900,
+                                  color: _activeTab == 0
+                                      ? Colors.white
+                                      : Colors.black87,
+                                  fontSize: 13,
                                 ),
                               ),
                             ),
                           ),
-                          Expanded(
-                            child: InkWell(
-                              onTap: () {
-                                setState(() => _activeTab = 1);
-                                HapticService.selectionClick();
-                              },
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(vertical: 12),
-                                decoration: BoxDecoration(
-                                  color:
-                                      _activeTab == 1 ? AppTheme.greenGoEarn : Colors.transparent,
-                                  borderRadius: BorderRadius.circular(12),
-                                  boxShadow: _activeTab == 1
-                                      ? [
-                                          BoxShadow(
-                                              color: Colors.black.withValues(alpha: 0.1),
-                                              blurRadius: 4)
-                                        ]
-                                      : null,
-                                ),
-                                child: Text(
-                                  isMr
-                                      ? '📦 माझे माल (${_collectorLots.length})'
-                                      : (isHi
-                                          ? '📦 मेरे लॉट (${_collectorLots.length})'
-                                          : '📦 My Lots (${_collectorLots.length})'),
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.w900,
-                                    color: _activeTab == 1 ? Colors.white : Colors.black87,
-                                    fontSize: 13,
-                                  ),
+                        ),
+                        Expanded(
+                          child: InkWell(
+                            onTap: () {
+                              setState(() => _activeTab = 1);
+                              HapticService.selectionClick();
+                            },
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(vertical: 12),
+                              decoration: BoxDecoration(
+                                color: _activeTab == 1
+                                    ? AppTheme.greenGoEarn
+                                    : Colors.transparent,
+                                borderRadius: BorderRadius.circular(12),
+                                boxShadow: _activeTab == 1
+                                    ? [
+                                        BoxShadow(
+                                            color: Colors.black
+                                                .withValues(alpha: 0.1),
+                                            blurRadius: 4)
+                                      ]
+                                    : null,
+                              ),
+                              child: Text(
+                                isMr
+                                    ? '📦 माझे माल (${_collectorLots.length})'
+                                    : (isHi
+                                        ? '📦 मेरे लॉट (${_collectorLots.length})'
+                                        : '📦 My Lots (${_collectorLots.length})'),
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w900,
+                                  color: _activeTab == 1
+                                      ? Colors.white
+                                      : Colors.black87,
+                                  fontSize: 13,
                                 ),
                               ),
                             ),
                           ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
-
-                    if (_activeTab == 0) ...[
-                      // 1. Three Big Summary Tiles at Top
-                      _buildThreeSummaryTiles(locale),
+                  ),
+                  if (_activeTab == 0) ...[
+                    _buildThreeSummaryTiles(locale),
+                    const SizedBox(height: 16),
+                    _buildSplitBar(locale),
+                    const SizedBox(height: 16),
+                    if (_overview!.pendingAmount > 0) ...[
+                      _buildPendingDuesCard(locale),
                       const SizedBox(height: 16),
-
-                      // 2. Green/Red Visual Split Bar (Received vs Pending)
-                      _buildSplitBar(locale),
-                      const SizedBox(height: 16),
-
-                      // 3. Pending Dues Section (If any)
-                      if (_overview!.pendingAmount > 0) ...[
-                        _buildPendingDuesCard(locale),
-                        const SizedBox(height: 16),
-                      ],
-
-                      // 4. Action Buttons (PDF Export & Optional UPI)
-                      _buildActionButtons(locale),
-                      const SizedBox(height: 16),
-
-                      // 5. Optional UPI Modal / Card
-                      if (_showUpiModal) ...[
-                        _buildUpiPaymentCard(locale),
-                        const SizedBox(height: 16),
-                      ],
-
-                      // 6. Transaction List Header
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            isMr
-                                ? 'अलीकडील व्यवहार (Transactions)'
-                                : (isHi ? 'हालिया लेनदेन (Transactions)' : 'Recent Transactions'),
-                            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
-                          ),
-                          Text(
-                            '${_overview!.transactions.length} ${isMr ? 'नोंदी' : (isHi ? 'प्रविष्टियां' : 'Records')}',
-                            style: const TextStyle(
-                                fontSize: 13,
-                                color: AppTheme.textMuted,
-                                fontWeight: FontWeight.bold),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-
-                      // 7. Transaction List
-                      if (_overview!.transactions.isEmpty)
-                        _buildEmptyState(locale)
-                      else
-                        ..._overview!.transactions.map((tx) => _buildTransactionCard(tx, locale)),
-                    ] else ...[
-                      // My Created Lots Tab
-                      _buildMyLotsView(locale),
                     ],
-
-                    const SizedBox(height: 24),
+                    _buildActionButtons(locale),
+                    const SizedBox(height: 16),
+                    if (_showUpiModal) ...[
+                      _buildUpiPaymentCard(locale),
+                      const SizedBox(height: 16),
+                    ],
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          isMr
+                              ? 'अलीकडील व्यवहार (Transactions)'
+                              : (isHi
+                                  ? 'हालिया लेनदेन (Transactions)'
+                                  : 'Recent Transactions'),
+                          style: const TextStyle(
+                              fontSize: 18, fontWeight: FontWeight.w900),
+                        ),
+                        Text(
+                          '${_overview!.transactions.length} ${isMr ? 'नोंदी' : (isHi ? 'प्रविष्टियां' : 'Records')}',
+                          style: const TextStyle(
+                              fontSize: 13,
+                              color: AppTheme.textMuted,
+                              fontWeight: FontWeight.bold),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    if (_overview!.transactions.isEmpty)
+                      _buildEmptyState(locale)
+                    else
+                      ..._overview!.transactions
+                          .map((tx) => _buildTransactionCard(tx, locale)),
+                  ] else ...[
+                    _buildMyLotsView(locale),
                   ],
-                ),
+                  const SizedBox(height: 24),
+                ],
               ),
-            );
+            ),
+          );
 
     if (!widget.showAppBar) {
       return Container(color: AppTheme.backgroundLight, child: bodyContent);
@@ -647,9 +703,6 @@ class _EarningsScreenState extends State<EarningsScreen> {
     );
   }
 
-  // ---------------------------------------------------------------------------
-  // My Created Lots List View (Allows re-opening Handover QR code)
-  // ---------------------------------------------------------------------------
   Widget _buildMyLotsView(String locale) {
     final isMr = locale == 'mr';
     final isHi = locale == 'hi';
@@ -664,12 +717,15 @@ class _EarningsScreenState extends State<EarningsScreen> {
         ),
         child: Column(
           children: [
-            const Icon(Icons.inventory_2_outlined, size: 54, color: AppTheme.textMuted),
+            const Icon(Icons.inventory_2_outlined,
+                size: 54, color: AppTheme.textMuted),
             const SizedBox(height: 12),
             Text(
               isMr
                   ? 'अद्याप कोणताही माल तयार केलेला नाही.'
-                  : (isHi ? 'अभी तक कोई लॉट नहीं बनाया गया है।' : 'No lots created yet.'),
+                  : (isHi
+                      ? 'अभी तक कोई लॉट नहीं बनाया गया है।'
+                      : 'No lots created yet.'),
               style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
               textAlign: TextAlign.center,
             ),
@@ -694,7 +750,9 @@ class _EarningsScreenState extends State<EarningsScreen> {
         Text(
           isMr
               ? 'तयार केलेले सर्व ई-कचरा लॉट्स:'
-              : (isHi ? 'तैयार किए गए सभी ई-कचरा लॉट:' : 'All Created E-Waste Lots:'),
+              : (isHi
+                  ? 'तैयार किए गए सभी ई-कचरा लॉट:'
+                  : 'All Created E-Waste Lots:'),
           style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900),
         ),
         const SizedBox(height: 10),
@@ -707,25 +765,39 @@ class _EarningsScreenState extends State<EarningsScreen> {
     final isMr = locale == 'mr';
     final isHi = locale == 'hi';
 
-    final isCompleted =
-        lot.transactionStatus == 'handed_over' || lot.transactionStatus == 'confirmed';
+    final isDoubleConfirmed = lot.recyclerConfirmed && lot.collectorConfirmed;
+    final isAwaitingCollectorConfirm =
+        lot.recyclerConfirmed && !lot.collectorConfirmed;
     final isPending = lot.transactionStatus == 'handover_pending';
 
     Color statusColor = const Color(0xFF0284C7);
     Color statusBg = const Color(0xFFE0F2FE);
-    String statusText = isMr ? 'नोंदणीकृत (Listed)' : (isHi ? 'सूचीबद्ध (Listed)' : 'Listed');
+    String statusText = isMr
+        ? 'रीसायकलर मंजुरी प्रलंबित'
+        : (isHi ? 'रीसायकलर अनुमोदन लंबित' : 'Awaiting Recycler Approval');
 
-    if (isCompleted) {
+    if (isDoubleConfirmed) {
       statusColor = AppTheme.greenGoEarn;
       statusBg = const Color(0xFFDCFCE7);
       statusText = isMr
-          ? 'हस्तांतरण पूर्ण (Handed Over)'
-          : (isHi ? 'हस्तांतरित (Handed Over)' : 'Handed Over & Completed');
+          ? 'हस्तांतरण व पेमेंट पूर्ण (Double Confirmed)'
+          : (isHi ? 'हस्तांतरण व भुगतान पूर्ण' : 'Double Confirmed & Settled');
+    } else if (isAwaitingCollectorConfirm) {
+      statusColor = const Color(0xFF059669);
+      statusBg = const Color(0xFFD1FAE5);
+      statusText = isMr
+          ? 'रीसायकलरने तपासले — आपली पुष्टी बाकी'
+          : (isHi
+              ? 'रीसायकलर ने सत्यापित किया — पुष्टि करें'
+              : 'Recycler Verified — Confirm Payment');
     } else if (isPending) {
       statusColor = const Color(0xFFD97706);
       statusBg = const Color(0xFFFEF3C7);
-      statusText =
-          isMr ? 'हस्तांतरण बाकी (Pending Code)' : (isHi ? 'हस्तांतरण लंबित' : 'Handover Pending');
+      statusText = isMr
+          ? 'हस्तांतरण कोड तयार (रीसायकलर तपासणी बाकी)'
+          : (isHi
+              ? 'हस्तांतरण कोड तैयार (रीसायकलर लंबित)'
+              : 'Awaiting Recycler Handover Verify');
     }
 
     final categoryDisplay = _getCategoryDisplayName(lot.category);
@@ -739,7 +811,10 @@ class _EarningsScreenState extends State<EarningsScreen> {
         color: Colors.white,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
-            color: isPending ? const Color(0xFFFBBF24) : Colors.grey.shade200, width: 1.5),
+            color: isAwaitingCollectorConfirm
+                ? AppTheme.greenGoEarn
+                : (isPending ? const Color(0xFFFBBF24) : Colors.grey.shade200),
+            width: isAwaitingCollectorConfirm ? 2.0 : 1.5),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.04),
@@ -759,7 +834,8 @@ class _EarningsScreenState extends State<EarningsScreen> {
                   color: AppTheme.greenGoEarnLight,
                   borderRadius: BorderRadius.circular(12),
                 ),
-                child: Icon(_getCategoryIcon(lot.category), color: AppTheme.greenGoEarn, size: 28),
+                child: Icon(_getCategoryIcon(lot.category),
+                    color: AppTheme.greenGoEarn, size: 28),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -768,13 +844,16 @@ class _EarningsScreenState extends State<EarningsScreen> {
                   children: [
                     Text(
                       categoryDisplay,
-                      style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16),
+                      style: const TextStyle(
+                          fontWeight: FontWeight.w900, fontSize: 16),
                     ),
                     const SizedBox(height: 2),
                     Text(
                       '${isMr ? 'लॉट आयडी' : (isHi ? 'लॉट आईडी' : 'Lot ID')}: ${lot.lotId}',
                       style: const TextStyle(
-                          fontSize: 12, fontWeight: FontWeight.bold, color: AppTheme.textMuted),
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                          color: AppTheme.textMuted),
                     ),
                   ],
                 ),
@@ -785,12 +864,16 @@ class _EarningsScreenState extends State<EarningsScreen> {
                   Text(
                     '₹${(lot.finalPrice ?? lot.quotedPrice).toStringAsFixed(0)}',
                     style: const TextStyle(
-                        fontWeight: FontWeight.w900, fontSize: 18, color: AppTheme.greenGoEarn),
+                        fontWeight: FontWeight.w900,
+                        fontSize: 18,
+                        color: AppTheme.greenGoEarn),
                   ),
                   Text(
                     '${lot.weightKg.toStringAsFixed(1)} kg',
                     style: const TextStyle(
-                        fontSize: 13, fontWeight: FontWeight.bold, color: AppTheme.textMuted),
+                        fontSize: 13,
+                        fontWeight: FontWeight.bold,
+                        color: AppTheme.textMuted),
                   ),
                 ],
               ),
@@ -800,17 +883,24 @@ class _EarningsScreenState extends State<EarningsScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(
-                  color: statusBg,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Text(
-                  statusText,
-                  style: TextStyle(color: statusColor, fontWeight: FontWeight.w800, fontSize: 12),
+              Flexible(
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: statusBg,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    statusText,
+                    style: TextStyle(
+                        color: statusColor,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 12),
+                  ),
                 ),
               ),
+              const SizedBox(width: 8),
               Text(
                 dateStr,
                 style: const TextStyle(fontSize: 11, color: AppTheme.textMuted),
@@ -818,19 +908,23 @@ class _EarningsScreenState extends State<EarningsScreen> {
             ],
           ),
           const SizedBox(height: 10),
-          if (lot.recyclerConfirmed && !lot.collectorConfirmed) ...[
+          // Strictly gated: collector can ONLY confirm handover & payment AFTER
+          // the authorized recycler has verified and confirmed the handover (TC-A03).
+          if (isAwaitingCollectorConfirm) ...[
             ElevatedButton.icon(
               key: Key('btn_collector_confirm_${lot.lotId}'),
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppTheme.greenGoEarn,
                 foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10)),
                 padding: const EdgeInsets.symmetric(vertical: 12),
               ),
               onPressed: () async {
                 final messenger = ScaffoldMessenger.of(context);
                 await HapticService.heavyImpact();
-                await OfflineHandoverService(widget.db).collectorConfirmSettlement(lot.lotId);
+                await OfflineHandoverService(widget.db)
+                    .collectorConfirmSettlement(lot.lotId);
                 if (mounted) {
                   await _loadOverview();
                   messenger.showSnackBar(
@@ -854,17 +948,18 @@ class _EarningsScreenState extends State<EarningsScreen> {
                     : (isHi
                         ? 'हस्तांतरण और भुगतान प्राप्त की पुष्टि करें'
                         : 'Confirm Handover & Payment Received'),
-                style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13),
+                style:
+                    const TextStyle(fontWeight: FontWeight.w900, fontSize: 13),
               ),
             ),
             const SizedBox(height: 8),
           ],
-          // Button to Re-display Handover QR Certificate
           ElevatedButton.icon(
             style: ElevatedButton.styleFrom(
               backgroundColor: const Color(0xFF0F172A),
               foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10)),
               padding: const EdgeInsets.symmetric(vertical: 10),
             ),
             onPressed: () async {
@@ -893,7 +988,9 @@ class _EarningsScreenState extends State<EarningsScreen> {
             label: Text(
               isMr
                   ? 'हस्तांतरण QR आणि कोड पहा'
-                  : (isHi ? 'हस्तांतरण QR और कोड देखें' : 'View Handover QR & Code'),
+                  : (isHi
+                      ? 'हस्तांतरण QR और कोड देखें'
+                      : 'View Handover QR & Code'),
               style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13),
             ),
           ),
@@ -902,9 +999,6 @@ class _EarningsScreenState extends State<EarningsScreen> {
     );
   }
 
-  // ---------------------------------------------------------------------------
-  // 1. Three Big Summary Tiles
-  // ---------------------------------------------------------------------------
   Widget _buildThreeSummaryTiles(String locale) {
     final ov = _overview!;
     final isMr = locale == 'mr';
@@ -939,7 +1033,8 @@ class _EarningsScreenState extends State<EarningsScreen> {
     );
   }
 
-  Widget _buildSingleTile({required Key key, required String title, required double amount}) {
+  Widget _buildSingleTile(
+      {required Key key, required String title, required double amount}) {
     return Container(
       key: key,
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
@@ -960,7 +1055,9 @@ class _EarningsScreenState extends State<EarningsScreen> {
           Text(
             title,
             style: const TextStyle(
-                fontSize: 12, fontWeight: FontWeight.bold, color: AppTheme.textMuted),
+                fontSize: 12,
+                fontWeight: FontWeight.bold,
+                color: AppTheme.textMuted),
             textAlign: TextAlign.center,
           ),
           const SizedBox(height: 6),
@@ -977,13 +1074,11 @@ class _EarningsScreenState extends State<EarningsScreen> {
     );
   }
 
-  // ---------------------------------------------------------------------------
-  // 2. Visual Green / Red Split Bar (Received vs Pending)
-  // ---------------------------------------------------------------------------
   Widget _buildSplitBar(String locale) {
     final ov = _overview!;
     final total = ov.receivedAmount + ov.pendingAmount;
-    final receivedRatio = total > 0 ? (ov.receivedAmount / total).clamp(0.0, 1.0) : 1.0;
+    final receivedRatio =
+        total > 0 ? (ov.receivedAmount / total).clamp(0.0, 1.0) : 1.0;
     final pendingRatio = 1.0 - receivedRatio;
     final isMr = locale == 'mr';
     final isHi = locale == 'hi';
@@ -1005,19 +1100,22 @@ class _EarningsScreenState extends State<EarningsScreen> {
               Text(
                 isMr
                     ? 'पेमेंट स्थिती (Payment Status)'
-                    : (isHi ? 'भुगतान स्थिति (Payment Status)' : 'Payment Status Split'),
-                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+                    : (isHi
+                        ? 'भुगतान स्थिति (Payment Status)'
+                        : 'Payment Status Split'),
+                style:
+                    const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
               ),
               Text(
                 '${isMr ? 'एकूण' : (isHi ? 'कुल' : 'Total')}: ₹${total.toStringAsFixed(0)}',
                 style: const TextStyle(
-                    fontSize: 13, fontWeight: FontWeight.bold, color: AppTheme.textMuted),
+                    fontSize: 13,
+                    fontWeight: FontWeight.bold,
+                    color: AppTheme.textMuted),
               ),
             ],
           ),
           const SizedBox(height: 12),
-
-          // Stacked horizontal proportional bar
           ClipRRect(
             borderRadius: BorderRadius.circular(10),
             child: SizedBox(
@@ -1038,8 +1136,6 @@ class _EarningsScreenState extends State<EarningsScreen> {
             ),
           ),
           const SizedBox(height: 10),
-
-          // Split labels
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
@@ -1048,13 +1144,15 @@ class _EarningsScreenState extends State<EarningsScreen> {
                   Container(
                       width: 10,
                       height: 10,
-                      decoration:
-                          const BoxDecoration(color: AppTheme.greenGoEarn, shape: BoxShape.circle)),
+                      decoration: const BoxDecoration(
+                          color: AppTheme.greenGoEarn, shape: BoxShape.circle)),
                   const SizedBox(width: 6),
                   Text(
                     '${isMr ? 'मिळाले' : (isHi ? 'रोख मिले' : 'Received')}: ₹${ov.receivedAmount.toStringAsFixed(0)}',
                     style: const TextStyle(
-                        fontSize: 13, fontWeight: FontWeight.w900, color: AppTheme.greenGoEarn),
+                        fontSize: 13,
+                        fontWeight: FontWeight.w900,
+                        color: AppTheme.greenGoEarn),
                   ),
                 ],
               ),
@@ -1063,13 +1161,15 @@ class _EarningsScreenState extends State<EarningsScreen> {
                   Container(
                       width: 10,
                       height: 10,
-                      decoration:
-                          const BoxDecoration(color: Color(0xFFDC2626), shape: BoxShape.circle)),
+                      decoration: const BoxDecoration(
+                          color: Color(0xFFDC2626), shape: BoxShape.circle)),
                   const SizedBox(width: 6),
                   Text(
                     '${isMr ? 'येणे बाकी' : (isHi ? 'बाकी' : 'Pending')}: ₹${ov.pendingAmount.toStringAsFixed(0)}',
                     style: const TextStyle(
-                        fontSize: 13, fontWeight: FontWeight.w900, color: Color(0xFFDC2626)),
+                        fontSize: 13,
+                        fontWeight: FontWeight.w900,
+                        color: Color(0xFFDC2626)),
                   ),
                 ],
               ),
@@ -1080,9 +1180,6 @@ class _EarningsScreenState extends State<EarningsScreen> {
     );
   }
 
-  // ---------------------------------------------------------------------------
-  // 3. Pending Dues Card
-  // ---------------------------------------------------------------------------
   Widget _buildPendingDuesCard(String locale) {
     final ov = _overview!;
     final isMr = locale == 'mr';
@@ -1101,7 +1198,8 @@ class _EarningsScreenState extends State<EarningsScreen> {
         children: [
           Row(
             children: [
-              const Icon(Icons.error_outline_rounded, color: Color(0xFFD97706), size: 24),
+              const Icon(Icons.error_outline_rounded,
+                  color: Color(0xFFD97706), size: 24),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
@@ -1111,13 +1209,17 @@ class _EarningsScreenState extends State<EarningsScreen> {
                           ? 'बाकी राशि (${ov.pendingDuesCount} लॉट लंबित)'
                           : 'Pending Dues (${ov.pendingDuesCount} Lots)'),
                   style: const TextStyle(
-                      fontSize: 15, fontWeight: FontWeight.w900, color: Color(0xFF92400E)),
+                      fontSize: 15,
+                      fontWeight: FontWeight.w900,
+                      color: Color(0xFF92400E)),
                 ),
               ),
               Text(
                 '₹${ov.pendingAmount.toStringAsFixed(0)}',
                 style: const TextStyle(
-                    fontSize: 20, fontWeight: FontWeight.w900, color: Color(0xFFB45309)),
+                    fontSize: 20,
+                    fontWeight: FontWeight.w900,
+                    color: Color(0xFFB45309)),
               ),
             ],
           ),
@@ -1136,13 +1238,16 @@ class _EarningsScreenState extends State<EarningsScreen> {
             style: OutlinedButton.styleFrom(
               foregroundColor: const Color(0xFF92400E),
               side: const BorderSide(color: Color(0xFFD97706)),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10)),
             ),
             onPressed: () {
               HapticService.lightImpact();
               final msg = isMr
                   ? 'रीसायकलरशी संपर्क केला जात आहे'
-                  : (isHi ? 'रीसायकलर से संपर्क किया जा रहा है' : 'Contacting Recycler');
+                  : (isHi
+                      ? 'रीसायकलर से संपर्क किया जा रहा है'
+                      : 'Contacting Recycler');
               unawaited(widget.audioService.speakCustomText(msg));
             },
             icon: const Icon(Icons.phone_in_talk_rounded, size: 18),
@@ -1158,16 +1263,12 @@ class _EarningsScreenState extends State<EarningsScreen> {
     );
   }
 
-  // ---------------------------------------------------------------------------
-  // 4. Action Buttons
-  // ---------------------------------------------------------------------------
   Widget _buildActionButtons(String locale) {
     final isMr = locale == 'mr';
     final isHi = locale == 'hi';
 
     return Row(
       children: [
-        // Export PDF Statement
         Expanded(
           child: SizedBox(
             height: 52,
@@ -1176,20 +1277,22 @@ class _EarningsScreenState extends State<EarningsScreen> {
               style: ElevatedButton.styleFrom(
                 backgroundColor: const Color(0xFF0F172A),
                 foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14)),
               ),
               onPressed: _exportPdfStatement,
               icon: const Icon(Icons.picture_as_pdf_rounded, size: 22),
               label: Text(
-                isMr ? 'पावती PDF (Statement)' : (isHi ? 'PDF विवरण (Statement)' : 'PDF Statement'),
-                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+                isMr
+                    ? 'पावती PDF (Statement)'
+                    : (isHi ? 'PDF विवरण (Statement)' : 'PDF Statement'),
+                style:
+                    const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
               ),
             ),
           ),
         ),
         const SizedBox(width: 10),
-
-        // Optional UPI Toggle Button
         Expanded(
           child: SizedBox(
             height: 52,
@@ -1197,10 +1300,13 @@ class _EarningsScreenState extends State<EarningsScreen> {
               key: const Key('toggle_upi_button'),
               style: OutlinedButton.styleFrom(
                 side: BorderSide(
-                  color: _showUpiModal ? const Color(0xFF2563EB) : Colors.grey.shade400,
+                  color: _showUpiModal
+                      ? const Color(0xFF2563EB)
+                      : Colors.grey.shade400,
                   width: 2,
                 ),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14)),
               ),
               onPressed: () {
                 HapticService.selectionClick();
@@ -1212,11 +1318,14 @@ class _EarningsScreenState extends State<EarningsScreen> {
                   }
                 });
               },
-              icon: const Icon(Icons.qr_code_scanner_rounded, color: Color(0xFF2563EB), size: 22),
+              icon: const Icon(Icons.qr_code_scanner_rounded,
+                  color: Color(0xFF2563EB), size: 22),
               label: Text(
                 isMr ? 'UPI पेमेंट' : (isHi ? 'UPI से भुगतान' : 'Pay via UPI'),
                 style: const TextStyle(
-                    fontSize: 13, fontWeight: FontWeight.bold, color: Color(0xFF2563EB)),
+                    fontSize: 13,
+                    fontWeight: FontWeight.bold,
+                    color: Color(0xFF2563EB)),
               ),
             ),
           ),
@@ -1225,9 +1334,6 @@ class _EarningsScreenState extends State<EarningsScreen> {
     );
   }
 
-  // ---------------------------------------------------------------------------
-  // 5. Optional UPI Payment Card
-  // ---------------------------------------------------------------------------
   Widget _buildUpiPaymentCard(String locale) {
     final amt = _selectedUpiAmount > 0 ? _selectedUpiAmount : 1500.0;
     final upiUri =
@@ -1251,9 +1357,13 @@ class _EarningsScreenState extends State<EarningsScreen> {
               Text(
                 isMr
                     ? 'UPI क्यूआर कोड (Optional UPI)'
-                    : (isHi ? 'UPI क्यूआर कोड (Optional UPI)' : 'UPI QR Code (Optional)'),
+                    : (isHi
+                        ? 'UPI क्यूआर कोड (Optional UPI)'
+                        : 'UPI QR Code (Optional)'),
                 style: const TextStyle(
-                    fontSize: 15, fontWeight: FontWeight.w900, color: Color(0xFF1E40AF)),
+                    fontSize: 15,
+                    fontWeight: FontWeight.w900,
+                    color: Color(0xFF1E40AF)),
               ),
               IconButton(
                 icon: const Icon(Icons.close_rounded, size: 20),
@@ -1280,21 +1390,23 @@ class _EarningsScreenState extends State<EarningsScreen> {
           Text(
             '${isMr ? 'रक्कम' : (isHi ? 'राशि' : 'Amount')}: ₹${amt.toStringAsFixed(0)}',
             style: const TextStyle(
-                fontSize: 18, fontWeight: FontWeight.w900, color: Color(0xFF1E3A8A)),
+                fontSize: 18,
+                fontWeight: FontWeight.w900,
+                color: Color(0xFF1E3A8A)),
           ),
           const SizedBox(height: 4),
           const Text(
             'collector.kabadiwala@upi',
-            style: TextStyle(fontSize: 12, color: AppTheme.textMuted, fontWeight: FontWeight.bold),
+            style: TextStyle(
+                fontSize: 12,
+                color: AppTheme.textMuted,
+                fontWeight: FontWeight.bold),
           ),
         ],
       ),
     );
   }
 
-  // ---------------------------------------------------------------------------
-  // 6. Transaction Row Card
-  // ---------------------------------------------------------------------------
   Widget _buildTransactionCard(LedgerItemDetail tx, String locale) {
     final isPending = tx.paymentStatus == 'pending';
     final isDisputed = tx.paymentStatus == 'disputed';
@@ -1303,16 +1415,21 @@ class _EarningsScreenState extends State<EarningsScreen> {
 
     Color statusColor = AppTheme.greenGoEarn;
     Color statusBg = const Color(0xFFDCFCE7);
-    String statusLabel = isMr ? 'रोख मिळाली' : (isHi ? 'नकद प्राप्त' : 'Cash Received');
+    String statusLabel =
+        isMr ? 'रोख मिळाली' : (isHi ? 'नकद प्राप्त' : 'Cash Received');
 
     if (isPending) {
       statusColor = const Color(0xFFD97706);
       statusBg = const Color(0xFFFEF3C7);
-      statusLabel = isMr ? 'बाकी (Pending)' : (isHi ? 'बाकी (Pending)' : 'Payment Pending');
+      statusLabel = isMr
+          ? 'बाकी (Pending)'
+          : (isHi ? 'बाकी (Pending)' : 'Payment Pending');
     } else if (isDisputed) {
       statusColor = const Color(0xFFDC2626);
       statusBg = const Color(0xFFFEE2E2);
-      statusLabel = isMr ? 'विवादित (Disputed)' : (isHi ? 'विवादित (Disputed)' : 'Disputed');
+      statusLabel = isMr
+          ? 'विवादित (Disputed)'
+          : (isHi ? 'विवादित (Disputed)' : 'Disputed');
     }
 
     final categoryDisplay = _getCategoryDisplayName(tx.category);
@@ -1324,7 +1441,8 @@ class _EarningsScreenState extends State<EarningsScreen> {
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: isPending ? const Color(0xFFFBBF24) : Colors.grey.shade200),
+        border: Border.all(
+            color: isPending ? const Color(0xFFFBBF24) : Colors.grey.shade200),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.03),
@@ -1345,7 +1463,8 @@ class _EarningsScreenState extends State<EarningsScreen> {
                   color: AppTheme.greenGoEarnLight,
                   borderRadius: BorderRadius.circular(12),
                 ),
-                child: Icon(_getCategoryIcon(tx.category), color: AppTheme.greenGoEarn, size: 28),
+                child: Icon(_getCategoryIcon(tx.category),
+                    color: AppTheme.greenGoEarn, size: 28),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -1354,13 +1473,16 @@ class _EarningsScreenState extends State<EarningsScreen> {
                   children: [
                     Text(
                       categoryDisplay,
-                      style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16),
+                      style: const TextStyle(
+                          fontWeight: FontWeight.w900, fontSize: 16),
                     ),
                     const SizedBox(height: 2),
                     Text(
                       tx.recyclerName,
                       style: const TextStyle(
-                          fontSize: 13, color: AppTheme.textMuted, fontWeight: FontWeight.bold),
+                          fontSize: 13,
+                          color: AppTheme.textMuted,
+                          fontWeight: FontWeight.bold),
                     ),
                   ],
                 ),
@@ -1371,12 +1493,16 @@ class _EarningsScreenState extends State<EarningsScreen> {
                   Text(
                     '₹${tx.amount.toStringAsFixed(0)}',
                     style: const TextStyle(
-                        fontWeight: FontWeight.w900, fontSize: 18, color: AppTheme.greenGoEarn),
+                        fontWeight: FontWeight.w900,
+                        fontSize: 18,
+                        color: AppTheme.greenGoEarn),
                   ),
                   Text(
                     '${tx.weightKg.toStringAsFixed(1)} kg',
                     style: const TextStyle(
-                        fontSize: 13, fontWeight: FontWeight.bold, color: AppTheme.textMuted),
+                        fontSize: 13,
+                        fontWeight: FontWeight.bold,
+                        color: AppTheme.textMuted),
                   ),
                 ],
               ),
@@ -1387,15 +1513,21 @@ class _EarningsScreenState extends State<EarningsScreen> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(color: statusBg, borderRadius: BorderRadius.circular(8)),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                    color: statusBg, borderRadius: BorderRadius.circular(8)),
                 child: Text(
                   statusLabel,
-                  style: TextStyle(color: statusColor, fontWeight: FontWeight.w800, fontSize: 12),
+                  style: TextStyle(
+                      color: statusColor,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 12),
                 ),
               ),
               IconButton(
-                icon: const Icon(Icons.volume_up_rounded, color: AppTheme.greenGoEarn, size: 22),
+                icon: const Icon(Icons.volume_up_rounded,
+                    color: AppTheme.greenGoEarn, size: 22),
                 onPressed: () => _speakTransaction(tx),
               ),
             ],
@@ -1407,7 +1539,8 @@ class _EarningsScreenState extends State<EarningsScreen> {
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppTheme.greenGoEarn,
                 foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12)),
                 padding: const EdgeInsets.symmetric(vertical: 12),
               ),
               onPressed: () => _handleMarkCashReceived(tx),
@@ -1415,8 +1548,11 @@ class _EarningsScreenState extends State<EarningsScreen> {
               label: Text(
                 isMr
                     ? 'पैसे मिळाले (Mark Cash Received)'
-                    : (isHi ? 'पैसे मिल गए (नकद प्राप्त)' : 'Mark Cash Received'),
-                style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 14),
+                    : (isHi
+                        ? 'पैसे मिल गए (नकद प्राप्त)'
+                        : 'Mark Cash Received'),
+                style:
+                    const TextStyle(fontWeight: FontWeight.w900, fontSize: 14),
               ),
             ),
           ],
@@ -1438,12 +1574,15 @@ class _EarningsScreenState extends State<EarningsScreen> {
       ),
       child: Column(
         children: [
-          const Icon(Icons.receipt_long_rounded, size: 48, color: AppTheme.textMuted),
+          const Icon(Icons.receipt_long_rounded,
+              size: 48, color: AppTheme.textMuted),
           const SizedBox(height: 12),
           Text(
             isMr
                 ? 'अद्याप कोणतेही व्यवहार नाहीत'
-                : (isHi ? 'अभी तक कोई लेनदेन नहीं' : 'No transactions recorded yet'),
+                : (isHi
+                    ? 'अभी तक कोई लेनदेन नहीं'
+                    : 'No transactions recorded yet'),
             style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
           ),
         ],

@@ -91,7 +91,8 @@ class _AddLotScreenState extends State<AddLotScreen> {
   CollectorLocation? _currentLocation;
 
   // Cached benchmark rates per category
-  final Map<String, ({double unitPrice, double minPrice, double maxPrice})> _rates = {
+  final Map<String, ({double unitPrice, double minPrice, double maxPrice})>
+      _rates = {
     'PCB': (unitPrice: 420.0, minPrice: 390.0, maxPrice: 450.0),
     'Cables': (unitPrice: 680.0, minPrice: 650.0, maxPrice: 720.0),
     'Batteries': (unitPrice: 140.0, minPrice: 120.0, maxPrice: 160.0),
@@ -137,7 +138,8 @@ class _AddLotScreenState extends State<AddLotScreen> {
     _scaleWeightSubscription = _scaleService.weightStream.listen((weight) {
       if (mounted) {
         setState(() {
-          _weightInputString = weight.toStringAsFixed(weight.truncateToDouble() == weight ? 0 : 2);
+          _weightInputString = weight
+              .toStringAsFixed(weight.truncateToDouble() == weight ? 0 : 2);
           _manualWeightController.text = _weightInputString;
         });
       }
@@ -169,7 +171,8 @@ class _AddLotScreenState extends State<AddLotScreen> {
 
   Future<void> _initAsyncServices() async {
     await _classifier.initialize();
-    _predictedCategories = await _classifier.predictTop3(hintCategory: _selectedCategory);
+    _predictedCategories =
+        await _classifier.predictTop3(hintCategory: _selectedCategory);
 
     final loc = await _locationService.getCurrentOrFallbackLocation();
     if (mounted) {
@@ -179,13 +182,15 @@ class _AddLotScreenState extends State<AddLotScreen> {
     }
 
     try {
-      final prices =
-          await widget.priceRepository.db.select(widget.priceRepository.db.cachedPrices).get();
+      final prices = await widget.priceRepository.db
+          .select(widget.priceRepository.db.cachedPrices)
+          .get();
       if (prices.isNotEmpty && mounted) {
         _applyCachedPrices(prices);
       }
       if (!_isTestEnvironment) {
-        _priceSubscription = widget.priceRepository.watchAllPrices().listen((livePrices) {
+        _priceSubscription =
+            widget.priceRepository.watchAllPrices().listen((livePrices) {
           if (mounted && livePrices.isNotEmpty) {
             _applyCachedPrices(livePrices);
           }
@@ -233,30 +238,36 @@ class _AddLotScreenState extends State<AddLotScreen> {
   }
 
   double get _currentEstimatedValue {
-    final rate = _rates[_selectedCategory] ?? (unitPrice: 100.0, minPrice: 90.0, maxPrice: 110.0);
+    final rate = _rates[_selectedCategory] ??
+        (unitPrice: 100.0, minPrice: 90.0, maxPrice: 110.0);
     return (_currentWeightKg * rate.unitPrice).roundToDouble();
   }
 
   double get _currentMinPrice {
-    final rate = _rates[_selectedCategory] ?? (unitPrice: 100.0, minPrice: 90.0, maxPrice: 110.0);
+    final rate = _rates[_selectedCategory] ??
+        (unitPrice: 100.0, minPrice: 90.0, maxPrice: 110.0);
     return (_currentWeightKg * rate.minPrice).roundToDouble();
   }
 
   double get _currentMaxPrice {
-    final rate = _rates[_selectedCategory] ?? (unitPrice: 100.0, minPrice: 90.0, maxPrice: 110.0);
+    final rate = _rates[_selectedCategory] ??
+        (unitPrice: 100.0, minPrice: 90.0, maxPrice: 110.0);
     return (_currentWeightKg * rate.maxPrice).roundToDouble();
   }
 
   bool get _isTestEnvironment {
-    return WidgetsBinding.instance.runtimeType.toString().contains('TestWidgetsFlutterBinding');
+    return WidgetsBinding.instance.runtimeType
+        .toString()
+        .contains('TestWidgetsFlutterBinding');
   }
 
   // ---------------------------------------------------------------------------
-  // Camera & Gallery Image Capture (TC-A06)
+  // Camera & Multi-Image Gallery Capture (TC-A02 / TC-A06)
   // ---------------------------------------------------------------------------
   Future<ImageSource?> _pickImageSourceSheet() async {
     final isMr = widget.locale == 'mr';
     final isHi = widget.locale == 'hi';
+    final remainingSlots = 4 - _currentPhotos.length;
     return showModalBottomSheet<ImageSource>(
       context: context,
       shape: const RoundedRectangleBorder(
@@ -271,9 +282,12 @@ class _AddLotScreenState extends State<AddLotScreen> {
             children: [
               Text(
                 isMr
-                    ? 'फोटो स्रोत निवडा'
-                    : (isHi ? 'फ़ोटो स्रोत चुनें' : 'Select Photo Source'),
-                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
+                    ? 'फोटो स्रोत निवडा ($remainingSlots जागा शिल्लक)'
+                    : (isHi
+                        ? 'फ़ोटो स्रोत चुनें ($remainingSlots शेष)'
+                        : 'Select Photo Source ($remainingSlots remaining)'),
+                style:
+                    const TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 14),
@@ -290,8 +304,11 @@ class _AddLotScreenState extends State<AddLotScreen> {
                   label: Text(
                     isMr
                         ? 'कॅमेऱ्याने फोटो काढा (Camera)'
-                        : (isHi ? 'कैमरे से फ़ोटो लें (Camera)' : 'Capture with Camera'),
-                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                        : (isHi
+                            ? 'कैमरे से फ़ोटो लें (Camera)'
+                            : 'Capture with Camera'),
+                    style: const TextStyle(
+                        fontSize: 16, fontWeight: FontWeight.bold),
                   ),
                 ),
               ),
@@ -305,9 +322,12 @@ class _AddLotScreenState extends State<AddLotScreen> {
                       size: 26, color: AppTheme.greenGoEarn),
                   label: Text(
                     isMr
-                        ? 'गॅलरीतून निवडा (Gallery)'
-                        : (isHi ? 'गैलरी से चुनें (Gallery)' : 'Choose from Gallery'),
-                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                        ? 'गॅलरीतून एकापेक्षा जास्त फोटो निवडा (Gallery)'
+                        : (isHi
+                            ? 'गैलरी से एक या अधिक फ़ोटो चुनें (Gallery)'
+                            : 'Choose Multiple from Gallery'),
+                    style: const TextStyle(
+                        fontSize: 15, fontWeight: FontWeight.bold),
                   ),
                 ),
               ),
@@ -327,7 +347,6 @@ class _AddLotScreenState extends State<AddLotScreen> {
       if (selectedSource == null) return;
     }
 
-    // Fetch real-time device location using unified LocationService
     final String locationStr = await LocationService.getCurrentLocationString();
     final coords = LocationService.parseCoordinates(locationStr);
     final double? currentLat = coords?.latitude ?? _currentLocation?.latitude;
@@ -344,36 +363,57 @@ class _AddLotScreenState extends State<AddLotScreen> {
       );
     }
 
-    ProcessedPhoto photo;
+    final newlyProcessed = <ProcessedPhoto>[];
     if (_isTestEnvironment) {
-      photo = ImageProcessor.createMockPhoto(
-        photoId: 'IMG_TEST_${DateTime.now().millisecondsSinceEpoch}_${_currentPhotos.length + 1}',
-        latitude: currentLat,
-        longitude: currentLng,
-        locationString: locationStr,
+      newlyProcessed.add(
+        ImageProcessor.createMockPhoto(
+          photoId:
+              'IMG_TEST_${DateTime.now().millisecondsSinceEpoch}_${_currentPhotos.length + 1}',
+          latitude: currentLat,
+          longitude: currentLng,
+          locationString: locationStr,
+        ),
       );
     } else {
       try {
         final picker = ImagePicker();
-        final XFile? pickedFile = await picker.pickImage(
-          source: selectedSource ?? ImageSource.camera,
-          maxWidth: 1024,
-          maxHeight: 1024,
-          imageQuality: 80,
-        );
+        final remainingSlots = 4 - _currentPhotos.length;
+        final List<XFile> pickedFiles;
 
-        if (pickedFile == null) {
+        if (selectedSource == ImageSource.gallery) {
+          final multi = await picker.pickMultiImage(
+            maxWidth: 1024,
+            maxHeight: 1024,
+            imageQuality: 80,
+            limit: remainingSlots > 1 ? remainingSlots : null,
+          );
+          pickedFiles = multi.take(remainingSlots).toList();
+        } else {
+          final single = await picker.pickImage(
+            source: ImageSource.camera,
+            maxWidth: 1024,
+            maxHeight: 1024,
+            imageQuality: 80,
+          );
+          pickedFiles = single != null ? [single] : const [];
+        }
+
+        if (pickedFiles.isEmpty) {
           return;
         }
 
-        final rawBytes = await pickedFile.readAsBytes();
-        photo = await ImageProcessor.processImage(
-          rawBytes: rawBytes,
-          photoId: 'IMG_${DateTime.now().millisecondsSinceEpoch}_${_currentPhotos.length + 1}',
-          latitude: currentLat,
-          longitude: currentLng,
-          locationString: locationStr,
-        );
+        for (int i = 0; i < pickedFiles.length; i++) {
+          final rawBytes = await pickedFiles[i].readAsBytes();
+          final processed = await ImageProcessor.processImage(
+            rawBytes: rawBytes,
+            photoId:
+                'IMG_${DateTime.now().millisecondsSinceEpoch}_${_currentPhotos.length + i + 1}',
+            latitude: currentLat,
+            longitude: currentLng,
+            locationString: locationStr,
+          );
+          newlyProcessed.add(processed);
+        }
       } catch (e) {
         debugPrint('[AddLotScreen] Camera/Gallery capture error: $e');
         if (mounted) {
@@ -394,14 +434,17 @@ class _AddLotScreenState extends State<AddLotScreen> {
       }
     }
 
+    if (newlyProcessed.isEmpty) return;
+
     setState(() {
-      _currentPhotos.add(photo);
+      _currentPhotos.addAll(newlyProcessed);
     });
 
-    unawaited(widget.audioService.speakPrompt('photoCaptured', localeOverride: widget.locale));
+    unawaited(widget.audioService
+        .speakPrompt('photoCaptured', localeOverride: widget.locale));
 
     final top3 = await _classifier.predictTop3(
-      imageBytes: photo.bytes,
+      imageBytes: newlyProcessed.first.bytes,
     );
 
     if (mounted && top3.isNotEmpty) {
@@ -423,22 +466,21 @@ class _AddLotScreenState extends State<AddLotScreen> {
   void _updateSubcategoryForCategory(String category) {
     switch (category) {
       case 'PCB':
-        _selectedSubCategory = widget.locale == 'hi' ? 'कंप्यूटर बोर्ड' : 'संगणक बोर्ड (Computer)';
+        _selectedSubCategory =
+            widget.locale == 'hi' ? 'कंप्यूटर बोर्ड' : 'संगणक बोर्ड (Computer)';
         break;
       case 'Batteries':
         _selectedSubCategory = 'Li-ion (लिथियम)';
         break;
       case 'Cables':
-        _selectedSubCategory = widget.locale == 'hi' ? 'तांबा तार' : 'जाड तांबे (Thick Copper)';
+        _selectedSubCategory =
+            widget.locale == 'hi' ? 'तांबा तार' : 'जाड तांबे (Thick Copper)';
         break;
       default:
         _selectedSubCategory = null;
     }
   }
 
-  // ---------------------------------------------------------------------------
-  // Keypad & Weight Handling
-  // ---------------------------------------------------------------------------
   void _onDigitPressed(String digit) {
     setState(() {
       if (digit == '.') {
@@ -457,7 +499,8 @@ class _AddLotScreenState extends State<AddLotScreen> {
   void _onBackspacePressed() {
     setState(() {
       if (_weightInputString.length > 1) {
-        _weightInputString = _weightInputString.substring(0, _weightInputString.length - 1);
+        _weightInputString =
+            _weightInputString.substring(0, _weightInputString.length - 1);
       } else {
         _weightInputString = '0';
       }
@@ -465,11 +508,9 @@ class _AddLotScreenState extends State<AddLotScreen> {
     });
   }
 
-  // ---------------------------------------------------------------------------
-  // Add Item to Draft Lot
-  // ---------------------------------------------------------------------------
   void _addItemToLot() {
-    final rate = _rates[_selectedCategory] ?? (unitPrice: 100.0, minPrice: 90.0, maxPrice: 110.0);
+    final rate = _rates[_selectedCategory] ??
+        (unitPrice: 100.0, minPrice: 90.0, maxPrice: 110.0);
     final newItem = LotItemDraft(
       id: 'ITEM_${DateTime.now().millisecondsSinceEpoch}',
       category: _selectedCategory,
@@ -503,9 +544,6 @@ class _AddLotScreenState extends State<AddLotScreen> {
     );
   }
 
-  // ---------------------------------------------------------------------------
-  // Save Full Offline Lot
-  // ---------------------------------------------------------------------------
   Future<void> _saveOfflineLot() async {
     if (_isSavingLot) return;
     setState(() {
@@ -513,19 +551,21 @@ class _AddLotScreenState extends State<AddLotScreen> {
     });
 
     try {
-      // If current inputs have weight, include current item as well
       if (_currentWeightKg > 0 && _draftItems.isEmpty) {
         _addItemToLot();
       }
 
-      final totalWeight = _draftItems.fold(0.0, (acc, item) => acc + item.weightKg);
-      final totalQuotedPrice = _draftItems.fold(0.0, (acc, item) => acc + item.estimatedTotalValue);
-      final primaryCategory =
-          _draftItems.isNotEmpty ? _draftItems.first.category : _selectedCategory;
-      final effectiveCondition =
-          _draftItems.isNotEmpty ? _draftItems.first.condition.dbValue : _selectedCondition.dbValue;
+      final totalWeight =
+          _draftItems.fold(0.0, (acc, item) => acc + item.weightKg);
+      final totalQuotedPrice =
+          _draftItems.fold(0.0, (acc, item) => acc + item.estimatedTotalValue);
+      final primaryCategory = _draftItems.isNotEmpty
+          ? _draftItems.first.category
+          : _selectedCategory;
+      final effectiveCondition = _draftItems.isNotEmpty
+          ? _draftItems.first.condition.dbValue
+          : _selectedCondition.dbValue;
 
-      // Check contextual safety nudge (CRT, Batteries, Burnt condition)
       final nudgeCard = SafetyRepository().getContextualNudge(
         category: primaryCategory,
         condition: effectiveCondition,
@@ -538,19 +578,24 @@ class _AddLotScreenState extends State<AddLotScreen> {
           context: context,
           builder: (ctx) => AlertDialog(
             key: Key('contextual_safety_dialog_${nudgeCard.topicId}'),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
             title: Row(
               children: [
                 Icon(
-                  isDanger ? Icons.dangerous_rounded : Icons.warning_amber_rounded,
-                  color: isDanger ? AppTheme.dangerRed : const Color(0xFFD97706),
+                  isDanger
+                      ? Icons.dangerous_rounded
+                      : Icons.warning_amber_rounded,
+                  color:
+                      isDanger ? AppTheme.dangerRed : const Color(0xFFD97706),
                   size: 28,
                 ),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
                     nudgeCard.title,
-                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900),
+                    style: const TextStyle(
+                        fontSize: 16, fontWeight: FontWeight.w900),
                   ),
                 ),
               ],
@@ -560,12 +605,14 @@ class _AddLotScreenState extends State<AddLotScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(nudgeCard.summary,
-                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                    style: const TextStyle(
+                        fontSize: 14, fontWeight: FontWeight.w600)),
                 const SizedBox(height: 10),
                 ...nudgeCard.instructions.take(2).map(
                       (inst) => Padding(
                         padding: const EdgeInsets.only(bottom: 4.0),
-                        child: Text('• $inst', style: const TextStyle(fontSize: 12)),
+                        child: Text('• $inst',
+                            style: const TextStyle(fontSize: 12)),
                       ),
                     ),
               ],
@@ -587,18 +634,23 @@ class _AddLotScreenState extends State<AddLotScreen> {
                 },
                 child: Text(widget.locale == 'hi'
                     ? 'पूरा नियम पढ़ें'
-                    : (widget.locale == 'en' ? 'Read Full' : 'पूर्ण नियम वाचा')),
+                    : (widget.locale == 'en'
+                        ? 'Read Full'
+                        : 'पूर्ण नियम वाचा')),
               ),
               ElevatedButton(
                 key: const Key('btn_acknowledge_nudge_proceed'),
-                style: ElevatedButton.styleFrom(backgroundColor: AppTheme.greenGoEarn),
+                style: ElevatedButton.styleFrom(
+                    backgroundColor: AppTheme.greenGoEarn),
                 onPressed: () {
                   SafetyRepository().acknowledgeCard(nudgeCard.topicId);
                   Navigator.pop(ctx, true);
                 },
                 child: Text(widget.locale == 'hi'
                     ? 'समझ गया, आगे बढ़ें'
-                    : (widget.locale == 'en' ? 'Understood' : 'समजले, पुढे चला')),
+                    : (widget.locale == 'en'
+                        ? 'Understood'
+                        : 'समजले, पुढे चला')),
               ),
             ],
           ),
@@ -626,7 +678,8 @@ class _AddLotScreenState extends State<AddLotScreen> {
         collectorId: effectiveCollectorId,
         category: primaryCategory,
         weightKg: totalWeight > 0 ? totalWeight : _currentWeightKg,
-        quotedPrice: totalQuotedPrice > 0 ? totalQuotedPrice : _currentEstimatedValue,
+        quotedPrice:
+            totalQuotedPrice > 0 ? totalQuotedPrice : _currentEstimatedValue,
         latitude: lat,
         longitude: lng,
         photoHashes: allPhotoHashes,
@@ -638,14 +691,16 @@ class _AddLotScreenState extends State<AddLotScreen> {
       widget.onLotSaved?.call(createdLot);
 
       await HapticService.heavyImpact();
-      unawaited(widget.audioService.speakPrompt('lotSavedSuccess', localeOverride: widget.locale));
+      unawaited(widget.audioService
+          .speakPrompt('lotSavedSuccess', localeOverride: widget.locale));
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Row(
               children: [
-                const Icon(Icons.schedule_rounded, color: Colors.white, size: 24),
+                const Icon(Icons.schedule_rounded,
+                    color: Colors.white, size: 24),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
@@ -667,7 +722,6 @@ class _AddLotScreenState extends State<AddLotScreen> {
           _weightInputString = '0';
         });
 
-        // Navigate to Best Buyers screen after lot creation
         Navigator.of(context).push(
           MaterialPageRoute(
             builder: (_) => BestBuyersScreen(
@@ -707,7 +761,6 @@ class _AddLotScreenState extends State<AddLotScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // 1. Camera / Gallery Photo Capture Section
             CameraCaptureCard(
               photos: _currentPhotos,
               onCapturePhoto: _handleCapturePhoto,
@@ -715,24 +768,14 @@ class _AddLotScreenState extends State<AddLotScreen> {
               locale: locale,
             ),
             const SizedBox(height: 14),
-
-            // 2. Auto-Geotag Location Card (GPS Tagging)
             _buildGeotagSection(locale),
             const SizedBox(height: 18),
-
-            // 3. On-Device TFLite Category Suggestions
             _buildCategorySelectionSection(locale),
             const SizedBox(height: 18),
-
-            // 4. Sub-category & Condition Chips
             _buildSubCategoryAndConditionSection(locale),
             const SizedBox(height: 18),
-
-            // 5. Weight Entry & Scale Section
             _buildWeightEntrySection(locale),
             const SizedBox(height: 18),
-
-            // 6. Value Estimate Card
             ValueEstimateCard(
               estimatedPrice: _currentEstimatedValue,
               minPrice: _currentMinPrice,
@@ -742,8 +785,6 @@ class _AddLotScreenState extends State<AddLotScreen> {
               locale: locale,
             ),
             const SizedBox(height: 20),
-
-            // 7. Action Buttons: Add more items & Save Offline Lot
             _buildActionButtons(locale),
             const SizedBox(height: 20),
           ],
@@ -776,18 +817,21 @@ class _AddLotScreenState extends State<AddLotScreen> {
     );
   }
 
-  // ---------------------------------------------------------------------------
-  // Auto-Geotag Location Section (TC-A05)
-  // ---------------------------------------------------------------------------
   Widget _buildGeotagSection(String locale) {
     final isMr = locale == 'mr';
     final isHi = locale == 'hi';
     final isResolved = _currentLocation != null &&
         _currentLocation!.source != 'pending' &&
-        (_currentLocation!.latitude != 0.0 || _currentLocation!.longitude != 0.0);
-    final latStr = isResolved ? '${_currentLocation!.latitude.toStringAsFixed(4)}° N' : null;
-    final lngStr = isResolved ? '${_currentLocation!.longitude.toStringAsFixed(4)}° E' : null;
-    final district = isResolved ? _currentLocation!.displayPlace : 'Detecting GPS...';
+        (_currentLocation!.latitude != 0.0 ||
+            _currentLocation!.longitude != 0.0);
+    final latStr = isResolved
+        ? '${_currentLocation!.latitude.toStringAsFixed(4)}° N'
+        : null;
+    final lngStr = isResolved
+        ? '${_currentLocation!.longitude.toStringAsFixed(4)}° E'
+        : null;
+    final district =
+        isResolved ? _currentLocation!.displayPlace : 'Detecting GPS...';
     final isGpsLive = _currentLocation?.source == 'gps';
 
     return Container(
@@ -809,7 +853,8 @@ class _AddLotScreenState extends State<AddLotScreen> {
                   color: AppTheme.greenGoEarn,
                   shape: BoxShape.circle,
                 ),
-                child: const Icon(Icons.location_on_rounded, color: Colors.white, size: 20),
+                child: const Icon(Icons.location_on_rounded,
+                    color: Colors.white, size: 20),
               ),
               const SizedBox(width: 10),
               Expanded(
@@ -826,25 +871,38 @@ class _AddLotScreenState extends State<AddLotScreen> {
                               ? 'स्वयंचलित GPS स्थान टॅग'
                               : (isHi ? 'ऑटो GPS जियोटैग' : 'Auto GPS Geotag'),
                           style: const TextStyle(
-                              fontWeight: FontWeight.w900, fontSize: 15, color: Color(0xFF14532D)),
+                              fontWeight: FontWeight.w900,
+                              fontSize: 15,
+                              color: Color(0xFF14532D)),
                         ),
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 6, vertical: 2),
                           decoration: BoxDecoration(
-                            color: isGpsLive ? const Color(0xFFDCFCE7) : const Color(0xFFFEF3C7),
+                            color: isGpsLive
+                                ? const Color(0xFFDCFCE7)
+                                : const Color(0xFFFEF3C7),
                             borderRadius: BorderRadius.circular(6),
                             border: Border.all(
-                              color: isGpsLive ? AppTheme.greenGoEarn : const Color(0xFFD97706),
+                              color: isGpsLive
+                                  ? AppTheme.greenGoEarn
+                                  : const Color(0xFFD97706),
                             ),
                           ),
                           child: Text(
                             isGpsLive
-                                ? (isMr ? 'थेट GPS' : (isHi ? 'लाइव GPS' : 'GPS Live'))
-                                : (isMr ? 'सेव्ह केलेले' : (isHi ? 'सहेजा गया' : 'Cached')),
+                                ? (isMr
+                                    ? 'थेट GPS'
+                                    : (isHi ? 'लाइव GPS' : 'GPS Live'))
+                                : (isMr
+                                    ? 'सेव्ह केलेले'
+                                    : (isHi ? 'सहेजा गया' : 'Cached')),
                             style: TextStyle(
                               fontSize: 10,
                               fontWeight: FontWeight.w900,
-                              color: isGpsLive ? const Color(0xFF166534) : const Color(0xFF92400E),
+                              color: isGpsLive
+                                  ? const Color(0xFF166534)
+                                  : const Color(0xFF92400E),
                             ),
                           ),
                         ),
@@ -871,17 +929,18 @@ class _AddLotScreenState extends State<AddLotScreen> {
                     ? const SizedBox(
                         width: 20,
                         height: 20,
-                        child:
-                            CircularProgressIndicator(strokeWidth: 2, color: AppTheme.greenGoEarn),
+                        child: CircularProgressIndicator(
+                            strokeWidth: 2, color: AppTheme.greenGoEarn),
                       )
-                    : const Icon(Icons.my_location_rounded, color: AppTheme.greenGoEarn),
-                tooltip: isMr ? 'स्थान रिफ्रेश करा' : (isHi ? 'स्थान रिफ्रेश करें' : 'Refresh GPS'),
+                    : const Icon(Icons.my_location_rounded,
+                        color: AppTheme.greenGoEarn),
+                tooltip: isMr
+                    ? 'स्थान रिफ्रेश करा'
+                    : (isHi ? 'स्थान रिफ्रेश करें' : 'Refresh GPS'),
                 onPressed: _isRefreshingLocation ? null : _refreshLocation,
               ),
             ],
           ),
-          // DEBUG-ONLY: district override chips for QA GPS spoofing.
-          // Completely absent in release builds via tree-shaking.
           if (kDebugMode) ...[
             const SizedBox(height: 8),
             SingleChildScrollView(
@@ -895,13 +954,16 @@ class _AddLotScreenState extends State<AddLotScreen> {
                       label: Text(d,
                           style: TextStyle(
                               fontSize: 12,
-                              fontWeight: isSelected ? FontWeight.w900 : FontWeight.w600)),
+                              fontWeight: isSelected
+                                  ? FontWeight.w900
+                                  : FontWeight.w600)),
                       selected: isSelected,
                       selectedColor: AppTheme.greenGoEarnLight,
                       onSelected: (val) {
                         if (val) {
                           setState(() {
-                            _currentLocation = _locationService.selectManualDistrict(d);
+                            _currentLocation =
+                                _locationService.selectManualDistrict(d);
                           });
                         }
                       },
@@ -916,9 +978,6 @@ class _AddLotScreenState extends State<AddLotScreen> {
     );
   }
 
-  // ---------------------------------------------------------------------------
-  // Category Selection Widget (TFLite Top-3 + Manual)
-  // ---------------------------------------------------------------------------
   Widget _buildCategorySelectionSection(String locale) {
     return Container(
       padding: const EdgeInsets.all(16),
@@ -940,7 +999,8 @@ class _AddLotScreenState extends State<AddLotScreen> {
                       : (locale == 'en'
                           ? 'AI Suggested Categories:'
                           : 'कॅमेरा सुचवलेले प्रकार (Top 3):'),
-                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+                  style: const TextStyle(
+                      fontSize: 16, fontWeight: FontWeight.w800),
                 ),
               ),
               TextButton(
@@ -954,14 +1014,13 @@ class _AddLotScreenState extends State<AddLotScreen> {
                   _showAllCategories
                       ? (locale == 'hi' ? 'कम दिखाएं' : 'कमी दाखवा')
                       : (locale == 'hi' ? 'सभी देखें' : 'सर्व पहा'),
-                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                  style: const TextStyle(
+                      fontWeight: FontWeight.bold, fontSize: 14),
                 ),
               ),
             ],
           ),
           const SizedBox(height: 10),
-
-          // Top-3 Tiles
           Column(
             children: _predictedCategories.map((pred) {
               final isSelected = _selectedCategory == pred.categoryId;
@@ -989,8 +1048,6 @@ class _AddLotScreenState extends State<AddLotScreen> {
               );
             }).toList(),
           ),
-
-          // Expanded Manual Category Grid if toggled
           if (_showAllCategories) ...[
             const Divider(height: 24),
             Text(
@@ -1006,7 +1063,8 @@ class _AddLotScreenState extends State<AddLotScreen> {
                 final isSelected = _selectedCategory == id;
                 return ChoiceChip(
                   key: Key('category_tile_$id'),
-                  label: Text(id, style: const TextStyle(fontWeight: FontWeight.bold)),
+                  label: Text(id,
+                      style: const TextStyle(fontWeight: FontWeight.bold)),
                   selected: isSelected,
                   onSelected: (val) {
                     if (val) {
@@ -1025,9 +1083,6 @@ class _AddLotScreenState extends State<AddLotScreen> {
     );
   }
 
-  // ---------------------------------------------------------------------------
-  // Sub-Category and Condition Section
-  // ---------------------------------------------------------------------------
   Widget _buildSubCategoryAndConditionSection(String locale) {
     return Container(
       padding: const EdgeInsets.all(16),
@@ -1039,7 +1094,6 @@ class _AddLotScreenState extends State<AddLotScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Condition Chips
           ConditionChips(
             selectedCondition: _selectedCondition,
             onConditionChanged: (cond) {
@@ -1050,10 +1104,10 @@ class _AddLotScreenState extends State<AddLotScreen> {
             locale: locale,
           ),
           const SizedBox(height: 16),
-
-          // Sub-Category Chips
           Text(
-            locale == 'hi' ? 'उप-प्रकार (Sub-category):' : 'उप-प्रकार (Sub-category):',
+            locale == 'hi'
+                ? 'उप-प्रकार (Sub-category):'
+                : 'उप-प्रकार (Sub-category):',
             style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
           ),
           const SizedBox(height: 8),
@@ -1062,7 +1116,8 @@ class _AddLotScreenState extends State<AddLotScreen> {
             children: _getSubcategoriesForActiveCategory(locale).map((sub) {
               final isSelected = _selectedSubCategory == sub;
               return ChoiceChip(
-                label: Text(sub, style: const TextStyle(fontWeight: FontWeight.w800)),
+                label: Text(sub,
+                    style: const TextStyle(fontWeight: FontWeight.w800)),
                 selected: isSelected,
                 selectedColor: AppTheme.greenGoEarnLight,
                 onSelected: (val) {
@@ -1073,8 +1128,6 @@ class _AddLotScreenState extends State<AddLotScreen> {
               );
             }).toList(),
           ),
-
-          // Contextual Safety Guidance Nudge (CRT, Batteries, Burnt condition)
           _buildContextualSafetyBanner(locale),
         ],
       ),
@@ -1131,7 +1184,8 @@ class _AddLotScreenState extends State<AddLotScreen> {
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w900,
-                    color: isDanger ? AppTheme.dangerRed : const Color(0xFFB45309),
+                    color:
+                        isDanger ? AppTheme.dangerRed : const Color(0xFFB45309),
                   ),
                 ),
                 const SizedBox(height: 2),
@@ -1165,7 +1219,9 @@ class _AddLotScreenState extends State<AddLotScreen> {
               );
             },
             child: Text(
-              locale == 'hi' ? 'नियम पढ़ें' : (locale == 'en' ? 'Read' : 'नियम वाचा'),
+              locale == 'hi'
+                  ? 'नियम पढ़ें'
+                  : (locale == 'en' ? 'Read' : 'नियम वाचा'),
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.bold,
@@ -1185,32 +1241,41 @@ class _AddLotScreenState extends State<AddLotScreen> {
     switch (_selectedCategory) {
       case 'PCB':
         return [
-          isMr ? 'संगणक (Computer)' : (isHi ? 'कंप्यूटर' : 'Computer Motherboard'),
+          isMr
+              ? 'संगणक (Computer)'
+              : (isHi ? 'कंप्यूटर' : 'Computer Motherboard'),
           isMr ? 'मोबाईल (Mobile)' : (isHi ? 'मोबाइल' : 'Mobile Phone PCB'),
-          isMr ? 'टीव्ही बोर्ड (TV)' : (isHi ? 'टीवी बोर्ड' : 'TV & Power Supply PCB'),
+          isMr
+              ? 'टीव्ही बोर्ड (TV)'
+              : (isHi ? 'टीवी बोर्ड' : 'TV & Power Supply PCB'),
         ];
       case 'Batteries':
         return [
-          isMr ? 'Li-ion (लिथियम)' : (isHi ? 'Li-ion (लिथियम)' : 'Lithium-Ion (Li-ion)'),
+          isMr
+              ? 'Li-ion (लिथियम)'
+              : (isHi ? 'Li-ion (लिथियम)' : 'Lithium-Ion (Li-ion)'),
           isMr
               ? 'Lead-Acid (लेड-अ‍ॅसिड)'
               : (isHi ? 'Lead-Acid (लेड-एसिड)' : 'Lead-Acid (Inverter)'),
         ];
       case 'Cables':
         return [
-          isMr ? 'जाड तांबे (Thick Copper)' : (isHi ? 'तांबा तार' : 'Thick Heavy Copper Wire'),
-          isMr ? 'मिक्स वायर (Mixed Wire)' : (isHi ? 'मिक्स वायर' : 'Mixed Insulated Wire'),
+          isMr
+              ? 'जाड तांबे (Thick Copper)'
+              : (isHi ? 'तांबा तार' : 'Thick Heavy Copper Wire'),
+          isMr
+              ? 'मिक्स वायर (Mixed Wire)'
+              : (isHi ? 'मिक्स वायर' : 'Mixed Insulated Wire'),
         ];
       default:
         return [
-          isMr ? 'सामान्य (Standard)' : (isHi ? 'साधारण' : 'Standard Mixed Lot'),
+          isMr
+              ? 'सामान्य (Standard)'
+              : (isHi ? 'साधारण' : 'Standard Mixed Lot'),
         ];
     }
   }
 
-  // ---------------------------------------------------------------------------
-  // Weight Entry & Big Keypad Section
-  // ---------------------------------------------------------------------------
   Widget _buildWeightEntrySection(String locale) {
     return Container(
       padding: const EdgeInsets.all(16),
@@ -1227,14 +1292,14 @@ class _AddLotScreenState extends State<AddLotScreen> {
             children: [
               Text(
                 locale == 'hi' ? 'वजन दर्ज करें:' : 'वजन टाका:',
-                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
+                style:
+                    const TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
               ),
-
-              // kg / gram unit toggle
               Row(
                 children: [
                   ChoiceChip(
-                    label: const Text('kg', style: TextStyle(fontWeight: FontWeight.bold)),
+                    label: const Text('kg',
+                        style: TextStyle(fontWeight: FontWeight.bold)),
                     selected: _weightUnit == 'kg',
                     onSelected: (val) {
                       if (val) setState(() => _weightUnit = 'kg');
@@ -1242,7 +1307,8 @@ class _AddLotScreenState extends State<AddLotScreen> {
                   ),
                   const SizedBox(width: 6),
                   ChoiceChip(
-                    label: const Text('gram', style: TextStyle(fontWeight: FontWeight.bold)),
+                    label: const Text('gram',
+                        style: TextStyle(fontWeight: FontWeight.bold)),
                     selected: _weightUnit == 'gram',
                     onSelected: (val) {
                       if (val) setState(() => _weightUnit = 'gram');
@@ -1253,8 +1319,6 @@ class _AddLotScreenState extends State<AddLotScreen> {
             ],
           ),
           const SizedBox(height: 12),
-
-          // Weight Display Box
           Container(
             padding: const EdgeInsets.symmetric(vertical: 14),
             decoration: BoxDecoration(
@@ -1273,8 +1337,6 @@ class _AddLotScreenState extends State<AddLotScreen> {
             ),
           ),
           const SizedBox(height: 12),
-
-          // Hybrid BLE Scale Connection Section
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
@@ -1283,7 +1345,9 @@ class _AddLotScreenState extends State<AddLotScreen> {
                   : AppTheme.backgroundLight,
               borderRadius: BorderRadius.circular(14),
               border: Border.all(
-                color: _isScaleConnected ? AppTheme.greenGoEarn : AppTheme.borderColor,
+                color: _isScaleConnected
+                    ? AppTheme.greenGoEarn
+                    : AppTheme.borderColor,
                 width: 1.5,
               ),
             ),
@@ -1293,7 +1357,7 @@ class _AddLotScreenState extends State<AddLotScreen> {
                   _isScaleConnected
                       ? Icons.bluetooth_connected_rounded
                       : Icons.bluetooth_searching_rounded,
-                  color: _isScaleConnected ? AppTheme.greenGoEarn : AppTheme.greenGoEarn,
+                  color: AppTheme.greenGoEarn,
                   size: 26,
                 ),
                 const SizedBox(width: 10),
@@ -1314,10 +1378,13 @@ class _AddLotScreenState extends State<AddLotScreen> {
                                     : (locale == 'hi'
                                         ? 'तराजू खोज रहे हैं...'
                                         : 'काटा शोधत आहे...'))
-                                : (_scaleStatus == ScaleConnectionStatus.connecting
+                                : (_scaleStatus ==
+                                        ScaleConnectionStatus.connecting
                                     ? (locale == 'en'
                                         ? 'Connecting to scale...'
-                                        : (locale == 'hi' ? 'कनेक्ट हो रहा है...' : 'जोडत आहे...'))
+                                        : (locale == 'hi'
+                                            ? 'कनेक्ट हो रहा है...'
+                                            : 'जोडत आहे...'))
                                     : (locale == 'en'
                                         ? 'Connect Bluetooth Scale'
                                         : (locale == 'hi'
@@ -1326,8 +1393,9 @@ class _AddLotScreenState extends State<AddLotScreen> {
                         style: TextStyle(
                           fontWeight: FontWeight.bold,
                           fontSize: 14,
-                          color:
-                              _isScaleConnected ? AppTheme.greenGoEarn : AppTheme.textHighContrast,
+                          color: _isScaleConnected
+                              ? AppTheme.greenGoEarn
+                              : AppTheme.textHighContrast,
                         ),
                       ),
                       Text(
@@ -1342,7 +1410,8 @@ class _AddLotScreenState extends State<AddLotScreen> {
                                 : (locale == 'hi'
                                     ? 'कांटे से वजन अपने आप आ जाएगा'
                                     : 'काट्यावरून वजन आपोआप येईल')),
-                        style: const TextStyle(fontSize: 11, color: AppTheme.textMuted),
+                        style: const TextStyle(
+                            fontSize: 11, color: AppTheme.textMuted),
                       ),
                     ],
                   ),
@@ -1361,10 +1430,13 @@ class _AddLotScreenState extends State<AddLotScreen> {
                       backgroundColor: _isScaleConnected
                           ? AppTheme.dangerRed.withValues(alpha: 0.12)
                           : AppTheme.greenGoEarn,
-                      foregroundColor: _isScaleConnected ? AppTheme.dangerRed : Colors.white,
+                      foregroundColor:
+                          _isScaleConnected ? AppTheme.dangerRed : Colors.white,
                       elevation: 0,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10)),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 14, vertical: 8),
                     ),
                     onPressed: () async {
                       await HapticService.selectionClick();
@@ -1376,17 +1448,20 @@ class _AddLotScreenState extends State<AddLotScreen> {
                     },
                     child: Text(
                       _isScaleConnected
-                          ? (locale == 'en' ? 'Disconnect' : (locale == 'hi' ? 'हटाएं' : 'तोडा'))
-                          : (locale == 'en' ? 'Connect' : (locale == 'hi' ? 'जोड़ें' : 'जोडा')),
-                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                          ? (locale == 'en'
+                              ? 'Disconnect'
+                              : (locale == 'hi' ? 'हटाएं' : 'तोडा'))
+                          : (locale == 'en'
+                              ? 'Connect'
+                              : (locale == 'hi' ? 'जोड़ें' : 'जोडा')),
+                      style: const TextStyle(
+                          fontWeight: FontWeight.bold, fontSize: 13),
                     ),
                   ),
               ],
             ),
           ),
           const SizedBox(height: 12),
-
-          // Manual Entry Fallback TextField
           TextFormField(
             key: const Key('manual_weight_field'),
             controller: _manualWeightController,
@@ -1403,10 +1478,13 @@ class _AddLotScreenState extends State<AddLotScreen> {
                   : (locale == 'hi'
                       ? 'यदि तराजू बंद या अनुपलब्ध है तो यहाँ वजन टाइप करें'
                       : 'काटा बंद असल्यास किंवा चाचणीसाठी येथे वजन टाइप करा'),
-              prefixIcon: const Icon(Icons.edit_note_rounded, color: AppTheme.greenGoEarn),
+              prefixIcon: const Icon(Icons.edit_note_rounded,
+                  color: AppTheme.greenGoEarn),
               suffixText: _weightUnit,
-              suffixStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+              suffixStyle:
+                  const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+              border:
+                  OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
               filled: true,
               fillColor: AppTheme.backgroundLight,
             ),
@@ -1417,22 +1495,19 @@ class _AddLotScreenState extends State<AddLotScreen> {
             },
           ),
           const SizedBox(height: 14),
-
-          // Reference Weight Helper
           ReferenceWeightHelper(
             category: _selectedCategory,
             onWeightSelected: (w) {
               setState(() {
                 _weightUnit = 'kg';
-                _weightInputString = w.toStringAsFixed(w.truncateToDouble() == w ? 0 : 1);
+                _weightInputString =
+                    w.toStringAsFixed(w.truncateToDouble() == w ? 0 : 1);
                 _manualWeightController.text = _weightInputString;
               });
             },
             locale: locale,
           ),
           const SizedBox(height: 14),
-
-          // Big Numeric Keypad
           BigKeypad(
             onDigitPressed: _onDigitPressed,
             onBackspacePressed: _onBackspacePressed,
@@ -1446,23 +1521,21 @@ class _AddLotScreenState extends State<AddLotScreen> {
     );
   }
 
-  // ---------------------------------------------------------------------------
-  // Action Buttons: Multi-item & Save Offline Lot
-  // ---------------------------------------------------------------------------
   Widget _buildActionButtons(String locale) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Button: Add another item to this lot
         SizedBox(
           height: 58,
           child: OutlinedButton.icon(
             style: OutlinedButton.styleFrom(
               side: const BorderSide(color: Color(0xFF0284C7), width: 2),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16)),
             ),
             onPressed: _addItemToLot,
-            icon: const Icon(Icons.add_circle_outline_rounded, color: Color(0xFF0284C7), size: 28),
+            icon: const Icon(Icons.add_circle_outline_rounded,
+                color: Color(0xFF0284C7), size: 28),
             label: Text(
               locale == 'hi'
                   ? 'इस लॉट में और माल जोड़ें (+)'
@@ -1478,8 +1551,6 @@ class _AddLotScreenState extends State<AddLotScreen> {
           ),
         ),
         const SizedBox(height: 12),
-
-        // Button: Save Offline Lot (Green Go/Earn)
         SizedBox(
           key: const Key('btn_save_lot'),
           height: 64,
@@ -1488,7 +1559,8 @@ class _AddLotScreenState extends State<AddLotScreen> {
             style: ElevatedButton.styleFrom(
               backgroundColor: AppTheme.greenGoEarn,
               foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16)),
             ),
             onPressed: () {
               _saveOfflineLot();
@@ -1498,7 +1570,9 @@ class _AddLotScreenState extends State<AddLotScreen> {
               _draftItems.isEmpty
                   ? (locale == 'hi'
                       ? 'माल सुरक्षित सहेजें (Save Offline)'
-                      : (locale == 'en' ? 'Save Lot Offline' : 'माल सुरक्षित जतन करा'))
+                      : (locale == 'en'
+                          ? 'Save Lot Offline'
+                          : 'माल सुरक्षित जतन करा'))
                   : (locale == 'hi'
                       ? 'लॉट पूर्ण करें (${_draftItems.length} सामान)'
                       : (locale == 'en'

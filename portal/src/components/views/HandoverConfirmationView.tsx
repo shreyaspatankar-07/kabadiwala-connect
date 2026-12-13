@@ -37,20 +37,17 @@ export function HandoverConfirmationView() {
   const [lookupError, setLookupError] = useState<string | null>(null);
   const [lookupAttempted, setLookupAttempted] = useState(false);
 
-  // Form fields the recycler fills in
   const [measuredWeight, setMeasuredWeight] = useState("");
   const [finalPrice, setFinalPrice] = useState("");
   const [paymentMethod, setPaymentMethod] = useState<"cash_received" | "digital_paid">("cash_received");
   const [records, setRecords] = useState<HandoverRecord[]>(mockHandoverRecords);
-  const [activeFilterTab, setActiveFilterTab] = useState<"double_confirmed" | "pending_collector">("double_confirmed");
+  const [activeFilterTab, setActiveFilterTab] = useState<"double_confirmed" | "pending_collector">("pending_collector");
   const [submittedRecord, setSubmittedRecord] = useState<HandoverRecord | null>(null);
   const [confirmSuccess, setConfirmSuccess] = useState<string | null>(null);
   const [confirmError, setConfirmError] = useState<string | null>(null);
 
-  // Debounce timer ref for auto-lookup
   const debounceRef = useRef<NodeJS.Timeout | null>(null);
 
-  // Derived values from lookup
   const estimatedWeight = lookupResult?.collector_weight_kg ?? 0;
   const category = lookupResult?.category ?? "";
   const lotId = lookupResult?.lot_id ?? "";
@@ -60,16 +57,14 @@ export function HandoverConfirmationView() {
   const measuredNum = parseFloat(measuredWeight) || 0;
   const priceNum = parseFloat(finalPrice) || 0;
 
-  // Weight mismatch calculation
   const mismatchPercent =
     estimatedWeight > 0
       ? (Math.abs(measuredNum - estimatedWeight) / estimatedWeight) * 100
       : 0;
   const isMismatchExceeded = mismatchPercent > 10.0;
 
-  // Auto-lookup when code reaches 6 characters (debounced)
   const performLookup = useCallback(async (code: string) => {
-    const trimmed = code.trim().replace(/\s+/g, "");
+    const trimmed = code.trim().replace(/\s+/g, "").toUpperCase();
     if (trimmed.length < 4) {
       setLookupResult(null);
       setLookupError(null);
@@ -114,7 +109,6 @@ export function HandoverConfirmationView() {
     setIsLookingUp(false);
   }, []);
 
-  // Trigger lookup when handoverCode changes
   useEffect(() => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
 
@@ -143,12 +137,10 @@ export function HandoverConfirmationView() {
     }
   }, []);
 
-  // Load live settled lots on mount
   useEffect(() => {
     loadSettled();
   }, [loadSettled]);
 
-  // Live Realtime updates when traceability or transactions change
   useRealtimeSync({
     tables: ["traceability", "transactions"],
     onTraceabilityChange: () => {
@@ -165,7 +157,7 @@ export function HandoverConfirmationView() {
 
   const handleConfirm = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!lookupResult) return;
+    if (!lookupResult || isLookingUp) return;
 
     setIsLookingUp(true);
     setConfirmError(null);
@@ -173,22 +165,26 @@ export function HandoverConfirmationView() {
 
     try {
       await confirmHandoverApi({
-        handoverRefNo: lookupResult.handover_ref_no,
+        handoverRefNo: lookupResult.handover_ref_no.trim().toUpperCase(),
         measuredWeightKg: measuredNum,
         finalPrice: priceNum,
-        recyclerId: user?.recyclerId || "REC-ECO-01",
+        recyclerId: user?.recyclerId || "REC-A",
         paymentMode: paymentMethod,
       });
     } catch (err: any) {
       setIsLookingUp(false);
-      setConfirmError(
-        err?.message || t.confirmHandoverFailed
-      );
+      const detailMsg =
+        err?.response?.data?.detail ||
+        err?.detail ||
+        err?.message ||
+        t.confirmHandoverFailed;
+      setConfirmError(typeof detailMsg === "string" ? detailMsg : JSON.stringify(detailMsg));
       return;
     }
 
     setIsLookingUp(false);
 
+    // Recycler has verified; awaiting collector's two-way confirmation on mobile
     const newRecord: HandoverRecord = {
       handoverRefNo: lookupResult.handover_ref_no,
       lotId: lookupResult.lot_id,
@@ -200,7 +196,7 @@ export function HandoverConfirmationView() {
       finalPrice: priceNum,
       paymentMethod,
       paymentStatus: isMismatchExceeded ? "disputed" : paymentMethod,
-      collectorConfirmed: true,
+      collectorConfirmed: false,
       recyclerConfirmed: !isMismatchExceeded,
       confirmedAt: new Date().toISOString(),
       recordHash:
@@ -209,8 +205,12 @@ export function HandoverConfirmationView() {
       downstreamStatus: "received",
     };
 
-    setRecords((prev) => [newRecord, ...prev]);
+    setRecords((prev) => [
+      newRecord,
+      ...prev.filter((r) => r.handoverRefNo !== newRecord.handoverRefNo),
+    ]);
     setSubmittedRecord(newRecord);
+    setActiveFilterTab("pending_collector");
 
     try {
       const refreshed = await fetchSettledLotsApi("all");
@@ -223,7 +223,7 @@ export function HandoverConfirmationView() {
 
     const refNo = lookupResult.handover_ref_no;
     setConfirmSuccess(
-      `Handover ${refNo} ${t.handoverConfirmedMsg}`
+      `Handover ${refNo} ${t.handoverConfirmedMsg} — Awaiting collector confirmation on mobile.`
     );
     setTimeout(() => setConfirmSuccess(null), 6000);
     setHandoverCode("");
@@ -234,12 +234,11 @@ export function HandoverConfirmationView() {
     setFinalPrice("");
   };
 
-  // Dedicated filters: Double Confirmed vs Pending Collector Confirmation
   const settledPaidRecords = records.filter(
-    (r) => (r.collectorConfirmed !== false) && (r.recyclerConfirmed !== false) && r.paymentStatus !== "disputed"
+    (r) => r.collectorConfirmed === true && r.recyclerConfirmed !== false && r.paymentStatus !== "disputed"
   );
   const pendingCollectorRecords = records.filter(
-    (r) => (r.recyclerConfirmed !== false) && (r.collectorConfirmed === false) && r.paymentStatus !== "disputed"
+    (r) => r.recyclerConfirmed !== false && r.collectorConfirmed !== true && r.paymentStatus !== "disputed"
   );
   const displayedRecords =
     activeFilterTab === "double_confirmed" ? settledPaidRecords : pendingCollectorRecords;
@@ -260,7 +259,6 @@ export function HandoverConfirmationView() {
         </div>
       )}
 
-      {/* Bug 1 fix: Success toast after handover confirmed */}
       {confirmSuccess && (
         <div className="bg-emerald-950/90 border border-emerald-600 text-emerald-200 px-4 py-3 rounded-xl flex items-center space-x-2 text-sm font-semibold animate-fade-in">
           <CheckCircle2 className="w-5 h-5 text-emerald-400 flex-shrink-0" />
@@ -269,10 +267,8 @@ export function HandoverConfirmationView() {
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Left Form: Handover Entry & Verification */}
         <div className="lg:col-span-7 bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl space-y-6">
           <form onSubmit={handleConfirm} className="space-y-5">
-            {/* 6-Char Code / QR Input */}
             <div className="space-y-2">
               <label className="text-xs font-bold text-slate-300 block">
                 {t.qrOrCodePrompt}
@@ -317,7 +313,6 @@ export function HandoverConfirmationView() {
               </div>
             </div>
 
-            {/* Lookup Status Messages */}
             {isLookingUp && (
               <div className="bg-blue-950/60 border border-blue-700/50 rounded-xl p-3 text-blue-300 text-xs flex items-center gap-2">
                 <Loader2 className="w-4 h-4 animate-spin" />
@@ -342,7 +337,6 @@ export function HandoverConfirmationView() {
               </div>
             )}
 
-            {/* Collector Estimated Details Summary — auto-populated from backend */}
             <div className="bg-slate-800/80 rounded-xl p-3 border border-slate-700/80 grid grid-cols-3 gap-2 text-center text-xs">
               <div>
                 <span className="text-slate-400 block text-[10px] font-bold">{t.fieldCategory}</span>
@@ -360,7 +354,6 @@ export function HandoverConfirmationView() {
               </div>
             </div>
 
-            {/* Timestamp & Integrity Row */}
             {lookupResult && (
               <div className="bg-slate-800/50 rounded-xl p-2 border border-slate-700/50 grid grid-cols-2 gap-2 text-center text-xs">
                 <div>
@@ -378,7 +371,6 @@ export function HandoverConfirmationView() {
               </div>
             )}
 
-            {/* Measured Scale Weight & Final Price */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-2">
                 <label className="text-xs font-bold text-slate-300 block">
@@ -418,7 +410,6 @@ export function HandoverConfirmationView() {
               </div>
             </div>
 
-            {/* Weight Mismatch Warning Banner */}
             {lookupResult && isMismatchExceeded && (
               <div
                 data-testid="weight-mismatch-warning"
@@ -432,7 +423,6 @@ export function HandoverConfirmationView() {
               </div>
             )}
 
-            {/* Payment Method */}
             <div className="space-y-2">
               <label className="text-xs font-bold text-slate-300 block">
                 {t.paymentMethodLabel}
@@ -466,10 +456,9 @@ export function HandoverConfirmationView() {
               </div>
             </div>
 
-            {/* Submit Confirmation Button */}
             <button
               type="submit"
-              disabled={!lookupResult}
+              disabled={!lookupResult || isLookingUp}
               data-testid="btn-confirm-handover"
               className="w-full bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-700 disabled:cursor-not-allowed text-white font-extrabold py-3.5 rounded-xl shadow-lg shadow-emerald-900/50 flex items-center justify-center space-x-2 transition"
             >
@@ -479,7 +468,6 @@ export function HandoverConfirmationView() {
           </form>
         </div>
 
-        {/* Right Panel: Digital Confirmation Receipt */}
         <div className="lg:col-span-5 bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl flex flex-col justify-between">
           <div>
             <div className="flex items-center space-x-2 text-emerald-400 mb-4">
@@ -517,7 +505,7 @@ export function HandoverConfirmationView() {
                 </div>
                 <div className="flex justify-between">
                   <span className="text-slate-500">{t.labelStatus}</span>
-                  <span className="text-emerald-300 uppercase">{submittedRecord.paymentStatus}</span>
+                  <span className="text-amber-300 uppercase">PENDING COLLECTOR CONFIRM</span>
                 </div>
                 <div className="pt-2 border-t border-slate-800">
                   <span className="text-slate-500 block text-[10px]">{t.labelRecordHashChain}</span>
@@ -582,7 +570,6 @@ export function HandoverConfirmationView() {
         </div>
       </div>
 
-      {/* Dedicated Settled & Paid Transactions Table (Double Confirmation Required) */}
       <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-800 pb-4">
           <div className="flex items-center space-x-3">

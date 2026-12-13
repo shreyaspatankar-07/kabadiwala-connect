@@ -30,13 +30,9 @@ async def get_nearby_recyclers(
     lng: Annotated[float, Query(ge=-180.0, le=180.0, description="Collector longitude")],
     db: Annotated[AsyncSession, Depends(get_db)],
     radius_km: Annotated[float, Query(gt=0, description="Search radius in kilometers")] = 25.0,
-    category: Annotated[
-        str | None, Query(description="Filter by accepted material category")
-    ] = None,
+    category: Annotated[str | None, Query(description="Filter by accepted material category")] = None,
 ):
-    return await RecyclersService.get_nearby_recyclers(
-        lat=lat, lng=lng, radius_km=radius_km, category=category, db=db
-    )
+    return await RecyclersService.get_nearby_recyclers(lat=lat, lng=lng, radius_km=radius_km, category=category, db=db)
 
 
 @router.get("", response_model=list[RecyclerResponse], summary="List authorized recyclers")
@@ -73,6 +69,22 @@ async def get_my_rate_card(
     )
 
 
+@router.put(
+    "/me",
+    response_model=RecyclerResponse,
+    dependencies=[Depends(require_role(["recycler", "admin"]))],
+    summary="Update the authenticated recycler's profile & rate card",
+)
+async def update_my_recycler_profile(
+    data: RecyclerUpdate,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    current_user: Annotated[User, Depends(get_current_user)],
+):
+    if not current_user.recycler_id:
+        raise ForbiddenError("Account is not linked to a recycler facility.")
+    return await RecyclersService.update_recycler(current_user.recycler_id, data, db)
+
+
 @router.get(
     "/{recycler_id}/rate-card",
     response_model=RecyclerRateCardResponse,
@@ -97,6 +109,23 @@ async def get_recycler_rate_card(
         offered_rates={k: float(v) for k, v in (r.offered_rates or {}).items()},
         updated_at=r.updated_at,
     )
+
+
+@router.put(
+    "/{recycler_id}/rate-card",
+    response_model=RecyclerResponse,
+    dependencies=[Depends(require_role(["recycler", "admin"]))],
+    summary="Update a recycler's live rate card",
+)
+async def update_recycler_rate_card(
+    recycler_id: str,
+    data: RecyclerUpdate,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    current_user: Annotated[User, Depends(get_current_user)],
+):
+    if current_user.role.value == "recycler" and current_user.recycler_id != recycler_id:
+        raise ForbiddenError("You can only update your own recycler rate card.")
+    return await RecyclersService.update_recycler(recycler_id, data, db)
 
 
 @router.get("/{recycler_id}", response_model=RecyclerResponse, summary="Get recycler by ID")

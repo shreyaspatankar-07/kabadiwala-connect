@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
@@ -60,9 +61,12 @@ class _HandoverInitiateScreenState extends State<HandoverInitiateScreen> {
   @override
   void initState() {
     super.initState();
-    _handoverService = widget.handoverService ?? OfflineHandoverService(widget.db);
+    _handoverService =
+        widget.handoverService ?? OfflineHandoverService(widget.db);
     _weightInputString = widget.initialWeightKg.toStringAsFixed(
-        widget.initialWeightKg.truncateToDouble() == widget.initialWeightKg ? 0 : 1);
+        widget.initialWeightKg.truncateToDouble() == widget.initialWeightKg
+            ? 0
+            : 1);
     if (widget.autoGenerateQr) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         _generateHandoverQR();
@@ -70,7 +74,8 @@ class _HandoverInitiateScreenState extends State<HandoverInitiateScreen> {
     }
   }
 
-  double get _currentWeight => double.tryParse(_weightInputString) ?? widget.initialWeightKg;
+  double get _currentWeight =>
+      double.tryParse(_weightInputString) ?? widget.initialWeightKg;
 
   void _onDigitPressed(String digit) {
     HapticService.lightImpact();
@@ -89,14 +94,14 @@ class _HandoverInitiateScreenState extends State<HandoverInitiateScreen> {
     HapticService.lightImpact();
     setState(() {
       if (_weightInputString.isNotEmpty) {
-        _weightInputString = _weightInputString.substring(0, _weightInputString.length - 1);
+        _weightInputString =
+            _weightInputString.substring(0, _weightInputString.length - 1);
         if (_weightInputString.isEmpty) _weightInputString = '0';
       }
     });
   }
 
   Future<void> _generateHandoverQR() async {
-    // Always load stored handoverCode & qrPayload from Drift SQLite first (never regenerate on view)
     final existing = await _handoverService.getExistingHandover(widget.lotId);
     if (existing != null) {
       final synced = await _handoverService.isHandoverSynced(widget.lotId);
@@ -111,7 +116,8 @@ class _HandoverInitiateScreenState extends State<HandoverInitiateScreen> {
       if (!synced) {
         unawaited(
           _handoverService
-              .retryHandoverSync(existing.handoverRefNo, recyclerId: widget.recyclerId)
+              .retryHandoverSync(existing.handoverRefNo,
+                  recyclerId: widget.recyclerId)
               .then((ok) {
             if (mounted) {
               setState(() {
@@ -205,14 +211,10 @@ class _HandoverInitiateScreenState extends State<HandoverInitiateScreen> {
     );
   }
 
-  // ---------------------------------------------------------------------------
-  // Step 1: Verification, Weight Confirm & Summary
-  // ---------------------------------------------------------------------------
   Widget _buildPreparationView(String locale) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Summary Card
         Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
@@ -235,10 +237,12 @@ class _HandoverInitiateScreenState extends State<HandoverInitiateScreen> {
                 children: [
                   Text(
                     'लॉट: ${widget.lotId}',
-                    style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16),
+                    style: const TextStyle(
+                        fontWeight: FontWeight.w900, fontSize: 16),
                   ),
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                     decoration: BoxDecoration(
                       color: const Color(0xFFFEF3C7),
                       borderRadius: BorderRadius.circular(8),
@@ -246,26 +250,29 @@ class _HandoverInitiateScreenState extends State<HandoverInitiateScreen> {
                     child: const Text(
                       'जुळलेला (Matched)',
                       style: TextStyle(
-                          fontWeight: FontWeight.bold, fontSize: 12, color: Color(0xFFB45309)),
+                          fontWeight: FontWeight.bold,
+                          fontSize: 12,
+                          color: Color(0xFFB45309)),
                     ),
                   ),
                 ],
               ),
               const Divider(height: 20),
               _buildSummaryRow(
-                  locale == 'hi' ? 'सामग्री प्रकार' : 'मालाचा प्रकार', widget.category),
+                  locale == 'hi' ? 'सामग्री प्रकार' : 'मालाचा प्रकार',
+                  widget.category),
               const SizedBox(height: 6),
               _buildSummaryRow(
-                  locale == 'hi' ? 'खरीदार रीसायकलर' : 'खरेदीदार रीसायकलर', widget.recyclerName),
+                  locale == 'hi' ? 'खरीदार रीसायकलर' : 'खरेदीदार रीसायकलर',
+                  widget.recyclerName),
               const SizedBox(height: 6),
-              _buildSummaryRow(locale == 'hi' ? 'अनुमानित मूल्य' : 'अंदाजे किंमत',
+              _buildSummaryRow(
+                  locale == 'hi' ? 'अनुमानित मूल्य' : 'अंदाजे किंमत',
                   '₹${widget.quotedPrice.toStringAsFixed(0)}'),
             ],
           ),
         ),
         const SizedBox(height: 18),
-
-        // Final Weight Entry
         Container(
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
@@ -278,7 +285,9 @@ class _HandoverInitiateScreenState extends State<HandoverInitiateScreen> {
               Text(
                 locale == 'hi' ? 'अंतिम वजन दर्ज करें' : 'हस्तांतरण वजन तपासा',
                 style: const TextStyle(
-                    fontSize: 14, fontWeight: FontWeight.bold, color: AppTheme.textMuted),
+                    fontSize: 14,
+                    fontWeight: FontWeight.bold,
+                    color: AppTheme.textMuted),
               ),
               const SizedBox(height: 6),
               Row(
@@ -294,15 +303,15 @@ class _HandoverInitiateScreenState extends State<HandoverInitiateScreen> {
                     ),
                   ),
                   const SizedBox(width: 8),
-                  const Text('kg', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+                  const Text('kg',
+                      style:
+                          TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
                 ],
               ),
             ],
           ),
         ),
         const SizedBox(height: 14),
-
-        // Keypad
         BigKeypad(
           onDigitPressed: _onDigitPressed,
           onBackspacePressed: _onBackspacePressed,
@@ -310,8 +319,6 @@ class _HandoverInitiateScreenState extends State<HandoverInitiateScreen> {
           showSubmit: false,
         ),
         const SizedBox(height: 18),
-
-        // Button: Generate Handover QR
         SizedBox(
           height: 60,
           child: ElevatedButton.icon(
@@ -319,14 +326,17 @@ class _HandoverInitiateScreenState extends State<HandoverInitiateScreen> {
             style: ElevatedButton.styleFrom(
               backgroundColor: AppTheme.greenGoEarn,
               foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16)),
             ),
             onPressed: _generateHandoverQR,
             icon: const Icon(Icons.qr_code_2_rounded, size: 30),
             label: Text(
               locale == 'hi'
                   ? 'हस्तांतरण क्यूआर कोड बनाएं (Generate QR)'
-                  : (locale == 'en' ? 'Generate Handover QR' : 'हस्तांतरण QR कोड तयार करा'),
+                  : (locale == 'en'
+                      ? 'Generate Handover QR'
+                      : 'हस्तांतरण QR कोड तयार करा'),
               style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
             ),
           ),
@@ -335,16 +345,12 @@ class _HandoverInitiateScreenState extends State<HandoverInitiateScreen> {
     );
   }
 
-  // ---------------------------------------------------------------------------
-  // Step 2: QR Code Full-Screen Display & 6-Char Code
-  // ---------------------------------------------------------------------------
   Widget _buildQrDisplayView(String locale) {
     final result = _handoverResult!;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Full-screen card
         Container(
           padding: const EdgeInsets.all(20),
           decoration: BoxDecoration(
@@ -364,13 +370,14 @@ class _HandoverInitiateScreenState extends State<HandoverInitiateScreen> {
               Text(
                 locale == 'hi'
                     ? 'रीसायकलर को यह कोड स्कैन करने दें'
-                    : 'रीसायकलरला हा कोड स्कॅन करू द्या',
-                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900),
+                    : (locale == 'en'
+                        ? 'Show this QR / 6-char code to the Authorized Recycler'
+                        : 'रीसायकलरला हा कोड स्कॅन करू द्या'),
+                style:
+                    const TextStyle(fontSize: 16, fontWeight: FontWeight.w900),
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 16),
-
-              // QR Code
               Container(
                 key: const Key('handover_qr_image'),
                 padding: const EdgeInsets.all(16),
@@ -386,24 +393,27 @@ class _HandoverInitiateScreenState extends State<HandoverInitiateScreen> {
                 ),
               ),
               const SizedBox(height: 16),
-
               Text(
                 locale == 'hi'
                     ? 'या 6-अंकों का संदर्भ कोड बताएं:'
-                    : 'किंवा खालील ६-अक्षरी कोड सांगा:',
+                    : (locale == 'en'
+                        ? 'Or share this 6-character reference code:'
+                        : 'किंवा खालील ६-अक्षरी कोड सांगा:'),
                 style: const TextStyle(
-                    fontSize: 13, color: AppTheme.textMuted, fontWeight: FontWeight.bold),
+                    fontSize: 13,
+                    color: AppTheme.textMuted,
+                    fontWeight: FontWeight.bold),
               ),
               const SizedBox(height: 6),
-
-              // 6-Character Short Reference Code
               Container(
                 key: const Key('handover_short_code_badge'),
-                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
                 decoration: BoxDecoration(
                   color: const Color(0xFFF1F5F9),
                   borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: const Color(0xFF94A3B8), width: 1.5),
+                  border:
+                      Border.all(color: const Color(0xFF94A3B8), width: 1.5),
                 ),
                 child: Text(
                   result.handoverRefNo.split('').join(' '),
@@ -417,9 +427,6 @@ class _HandoverInitiateScreenState extends State<HandoverInitiateScreen> {
                 ),
               ),
               const SizedBox(height: 16),
-
-              // Cloud Sync Status Badge ("Synced to Cloud" vs "Queued Offline")
-              const SizedBox(height: 12),
               InkWell(
                 onTap: _isSyncedToCloud || _isSyncingToCloud
                     ? null
@@ -439,7 +446,8 @@ class _HandoverInitiateScreenState extends State<HandoverInitiateScreen> {
                 borderRadius: BorderRadius.circular(20),
                 child: Container(
                   key: const Key('handover_sync_status_badge'),
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                   decoration: BoxDecoration(
                     color: _isSyncedToCloud
                         ? const Color(0xFFDCFCE7)
@@ -485,28 +493,61 @@ class _HandoverInitiateScreenState extends State<HandoverInitiateScreen> {
                 ),
               ),
               const SizedBox(height: 12),
-
-              // Offline Indicator
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  const Icon(Icons.shield_rounded, color: AppTheme.greenGoEarn, size: 18),
+                  const Icon(Icons.shield_rounded,
+                      color: AppTheme.greenGoEarn, size: 18),
                   const SizedBox(width: 6),
                   Text(
                     locale == 'hi'
                         ? 'ऑफलाइन सुरक्षित (HMAC-SHA256 डिजिटल स्वाक्षरी)'
                         : 'ऑफलाइन सुरक्षित (HMAC-SHA256 डिजिटल सही)',
                     style: const TextStyle(
-                        fontSize: 12, fontWeight: FontWeight.bold, color: AppTheme.greenGoEarn),
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                        color: AppTheme.greenGoEarn),
                   ),
                 ],
               ),
             ],
           ),
         ),
+        const SizedBox(height: 16),
+
+        // Strict Double-Confirmation Guard (TC-A03):
+        // Collector cannot confirm handover before Authorized Recycler verifies on Portal
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: const Color(0xFFFFFBEB),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: const Color(0xFFFBBF24), width: 1.5),
+          ),
+          child: Row(
+            children: [
+              const Icon(Icons.hourglass_top_rounded,
+                  color: Color(0xFFD97706), size: 24),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  locale == 'hi'
+                      ? 'रीसायकलर द्वारा पोर्टल पर सत्यापन के बाद आपको भुगतान पुष्टि का विकल्प मिलेगा।'
+                      : (locale == 'en'
+                          ? 'Awaiting Authorized Recycler verification on portal. You will be prompted to double-confirm once verified.'
+                          : 'रीसायकलरने पोर्टलवर तपासणी केल्यानंतर आपल्याला पेमेंट पुष्टीचा पर्याय दिसेल.'),
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF92400E),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
         const SizedBox(height: 18),
 
-        // Handover Receipt Card
         HandoverReceiptCard(
           lotId: widget.lotId,
           handoverRefNo: result.handoverRefNo,
@@ -517,47 +558,53 @@ class _HandoverInitiateScreenState extends State<HandoverInitiateScreen> {
           timestamp: result.timestamp,
           locale: locale,
         ),
-        const SizedBox(height: 18),
 
-        // Recycler Confirmation Flow Simulation Button
-        SizedBox(
-          height: 56,
-          child: OutlinedButton.icon(
-            key: const Key('simulate_recycler_confirm_button'),
-            style: OutlinedButton.styleFrom(
-              side: const BorderSide(color: Color(0xFF047857), width: 2),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-            ),
-            onPressed: () async {
-              await HapticService.selectionClick();
-              if (!mounted) return;
-              final confirmed = await Navigator.of(context).push<bool>(
-                MaterialPageRoute(
-                  builder: (_) => RecyclerConfirmScreen(
-                    handoverRefNo: result.handoverRefNo,
-                    qrPayload: result.qrPayload,
-                    collectorWeightKg: result.weightKg,
-                    lotId: widget.lotId,
-                    db: widget.db,
-                    audioService: widget.audioService,
-                    locale: locale,
+        // Debug/QA simulation button only (hidden in release APK so collectors cannot self-confirm)
+        if (kDebugMode) ...[
+          const SizedBox(height: 18),
+          SizedBox(
+            height: 56,
+            child: OutlinedButton.icon(
+              key: const Key('simulate_recycler_confirm_button'),
+              style: OutlinedButton.styleFrom(
+                side: const BorderSide(color: Color(0xFF047857), width: 2),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16)),
+              ),
+              onPressed: () async {
+                await HapticService.selectionClick();
+                if (!mounted) return;
+                final confirmed = await Navigator.of(context).push<bool>(
+                  MaterialPageRoute(
+                    builder: (_) => RecyclerConfirmScreen(
+                      handoverRefNo: result.handoverRefNo,
+                      qrPayload: result.qrPayload,
+                      collectorWeightKg: result.weightKg,
+                      lotId: widget.lotId,
+                      db: widget.db,
+                      audioService: widget.audioService,
+                      locale: locale,
+                    ),
                   ),
-                ),
-              );
-              if (confirmed == true && mounted) {
-                Navigator.of(context).pop(true);
-              }
-            },
-            icon: const Icon(Icons.storefront_rounded, color: AppTheme.greenGoEarn, size: 26),
-            label: Text(
-              locale == 'hi'
-                  ? 'रीसायकलर पुष्टि स्क्रीन (Recycler Confirm)'
-                  : 'रीसायकलर पावती पुष्टी (Recycler Confirm)',
-              style: const TextStyle(
-                  fontSize: 16, fontWeight: FontWeight.w900, color: AppTheme.greenGoEarn),
+                );
+                if (confirmed == true && mounted) {
+                  Navigator.of(context).pop(true);
+                }
+              },
+              icon: const Icon(Icons.storefront_rounded,
+                  color: AppTheme.greenGoEarn, size: 26),
+              label: Text(
+                locale == 'hi'
+                    ? 'रीसायकलर पुष्टि स्क्रीन (Recycler Confirm)'
+                    : 'रीसायकलर पावती पुष्टी (Recycler Confirm)',
+                style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w900,
+                    color: AppTheme.greenGoEarn),
+              ),
             ),
           ),
-        ),
+        ],
       ],
     );
   }
@@ -566,8 +613,10 @@ class _HandoverInitiateScreenState extends State<HandoverInitiateScreen> {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Text(label, style: const TextStyle(fontSize: 14, color: AppTheme.textMuted)),
-        Text(value, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
+        Text(label,
+            style: const TextStyle(fontSize: 14, color: AppTheme.textMuted)),
+        Text(value,
+            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
       ],
     );
   }
