@@ -2,9 +2,13 @@
 
 import React, { createContext, useContext, useState, useEffect } from "react";
 import { UserRole, UserSession } from "../lib/types";
+export type { UserRole, UserSession } from "../lib/types";
 
 interface AuthContextType {
   user: UserSession | null;
+  isHydrated: boolean;
+  sessionExpiredMessage: string | null;
+  clearSessionExpiredMessage: () => void;
   login: (email: string, role: UserRole, password?: string, customUser?: Partial<UserSession>) => Promise<void>;
   register: (
     name: string,
@@ -50,6 +54,8 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   // Start logged OUT by default so user always sees the role selection & login screen first
   const [user, setUser] = useState<UserSession | null>(null);
+  const [isHydrated, setIsHydrated] = useState<boolean>(false);
+  const [sessionExpiredMessage, setSessionExpiredMessage] = useState<string | null>(null);
 
   useEffect(() => {
     const saved = localStorage.getItem("kc_portal_session");
@@ -60,7 +66,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setUser(null);
       }
     }
+    setIsHydrated(true);
+
+    const handleSessionExpired = () => {
+      setUser(null);
+      localStorage.removeItem("kc_portal_session");
+      setSessionExpiredMessage("Session expired — please sign in again");
+    };
+    window.addEventListener("kc:session-expired", handleSessionExpired);
+    return () => window.removeEventListener("kc:session-expired", handleSessionExpired);
   }, []);
+
+  const clearSessionExpiredMessage = () => setSessionExpiredMessage(null);
 
   const login = async (
     email: string,
@@ -138,6 +155,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
 
     setUser(newUser);
+    setSessionExpiredMessage(null);
     localStorage.setItem("kc_portal_session", JSON.stringify(newUser));
   };
 
@@ -197,7 +215,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const logout = () => {
     setUser(null);
+    setSessionExpiredMessage(null);
     localStorage.removeItem("kc_portal_session");
+    if (typeof window !== "undefined") {
+      sessionStorage.removeItem("kc_intended_path");
+    }
   };
 
   const switchRole = (role: UserRole) => {
@@ -206,11 +228,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (role === "public") newUser = defaultPublicUser;
 
     setUser(newUser);
+    setSessionExpiredMessage(null);
     localStorage.setItem("kc_portal_session", JSON.stringify(newUser));
   };
 
   return (
-    <AuthContext.Provider value={{ user, login, register, logout, switchRole }}>
+    <AuthContext.Provider
+      value={{
+        user,
+        isHydrated,
+        sessionExpiredMessage,
+        clearSessionExpiredMessage,
+        login,
+        register,
+        logout,
+        switchRole,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );

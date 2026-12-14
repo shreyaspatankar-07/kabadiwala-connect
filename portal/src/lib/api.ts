@@ -44,9 +44,11 @@ export function getAuthHeaders(): Record<string, string> {
 export function handleAuthStatus(res: Response): void {
   if (res.status === 401 && typeof window !== "undefined") {
     localStorage.removeItem("kc_portal_session");
-    if (window.location.pathname !== "/") {
-      window.location.href = "/";
+    const currentPath = window.location.pathname;
+    if (currentPath && currentPath !== "/" && !currentPath.startsWith("/pickup")) {
+      sessionStorage.setItem("kc_intended_path", currentPath + window.location.search);
     }
+    window.dispatchEvent(new CustomEvent("kc:session-expired"));
   }
 }
 
@@ -155,6 +157,7 @@ export async function updateLotStatusApi(lotId: string, status: string, finalPri
         final_price: finalPrice,
       }),
     });
+    handleAuthStatus(res);
     return res.ok;
   } catch {
     return false;
@@ -271,6 +274,7 @@ export async function overridePriceApi(data: {
       headers,
       body: JSON.stringify(payload),
     });
+    handleAuthStatus(res);
 
     return res.ok;
   } catch (err) {
@@ -310,6 +314,7 @@ export async function updateRecyclerApi(
       headers: getAuthHeaders(),
       body: JSON.stringify(payload),
     });
+    handleAuthStatus(res);
 
     return res.ok;
   } catch (err) {
@@ -337,6 +342,7 @@ export async function confirmHandoverApi(payload: {
     }),
   });
 
+  handleAuthStatus(res);
   if (!res.ok) {
     const errData = await res.json().catch(() => ({}));
     throw new Error(

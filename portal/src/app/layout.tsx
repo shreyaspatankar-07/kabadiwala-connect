@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 import { AuthProvider } from "../context/AuthContext";
 import { LanguageProvider } from "../context/LanguageContext";
+import { PortalProvider } from "../context/PortalContext";
 
 export const metadata: Metadata = {
   title: "Kabadiwala Connect | EPR Recycler & Admin Portal",
@@ -18,7 +19,9 @@ export default function RootLayout({
     <html lang="mr">
       <body className="antialiased min-h-screen bg-slate-950 text-slate-100 selection:bg-emerald-500 selection:text-white">
         <LanguageProvider>
-          <AuthProvider>{children}</AuthProvider>
+          <AuthProvider>
+            <PortalProvider>{children}</PortalProvider>
+          </AuthProvider>
         </LanguageProvider>
       </body>
     </html>

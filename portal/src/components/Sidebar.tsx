@@ -1,7 +1,9 @@
 "use client";
 
 import React from "react";
-import { useAuth } from "../context/AuthContext";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useAuth, UserRole } from "../context/AuthContext";
 import { useLanguage } from "../context/LanguageContext";
 import {
   LayoutDashboard,
@@ -9,156 +11,193 @@ import {
   QrCode,
   Truck,
   FileBadge,
+  ClipboardCheck,
   UserCheck,
   AlertTriangle,
   TrendingUp,
   ShieldAlert,
-  ShieldCheck,
   BarChart3,
-  Clock,
-  Award,
+  LucideIcon,
 } from "lucide-react";
 
+export interface PortalNavItem {
+  id: string;
+  href: string;
+  label: string;
+  icon: LucideIcon;
+  matchPaths?: string[];
+}
+
+export function getPortalNavItems(role: UserRole, t: Record<string, string>): PortalNavItem[] {
+  if (role === "public") {
+    return [
+      {
+        id: "citizen_dashboard",
+        href: "/",
+        label: t.citizenTabDashboard || "Citizen Portal",
+        icon: LayoutDashboard,
+      },
+      {
+        id: "book_pickup",
+        href: "/pickup",
+        label: t.citizenTabPickup || "Book Doorstep Pickup",
+        icon: Truck,
+      },
+    ];
+  }
+
+  if (role === "admin") {
+    return [
+      {
+        id: "verification",
+        href: "/admin/verification",
+        label: t.adminTabVerification || "Recycler Verification",
+        icon: UserCheck,
+        matchPaths: ["/admin", "/admin/verification"],
+      },
+      {
+        id: "expiry",
+        href: "/admin/expiry",
+        label: t.adminTabExpiry || "License Expiry Alerts",
+        icon: AlertTriangle,
+      },
+      {
+        id: "price_board",
+        href: "/admin/price-board",
+        label: t.adminTabPrices || "Price Board Control",
+        icon: TrendingUp,
+      },
+      {
+        id: "anomalies",
+        href: "/admin/anomalies",
+        label: t.adminTabAnomalies || "Anomaly Review",
+        icon: ShieldAlert,
+      },
+      {
+        id: "analytics",
+        href: "/admin/analytics",
+        label: t.adminTabAnalytics || "EPR Analytics",
+        icon: BarChart3,
+      },
+    ];
+  }
+
+  return [
+    {
+      id: "dashboard",
+      href: "/dashboard",
+      label: t.tabDashboard || "Dashboard",
+      icon: LayoutDashboard,
+    },
+    {
+      id: "inbox",
+      href: "/matched-lots",
+      label: t.tabInbox || "Matched Lots",
+      icon: Inbox,
+    },
+    {
+      id: "handover",
+      href: "/handover",
+      label: t.tabHandover || "Handover Verification",
+      icon: QrCode,
+    },
+    {
+      id: "downstream",
+      href: "/processing",
+      label: t.tabDownstream || "Downstream Processing",
+      icon: Truck,
+    },
+    {
+      id: "profile",
+      href: "/profile",
+      label: t.tabProfile || "Profile & Rate Card",
+      icon: FileBadge,
+    },
+    {
+      id: "audits",
+      href: "/recycler/audits",
+      label: t.tabAudits || "Compliance & Audits",
+      icon: ClipboardCheck,
+      matchPaths: ["/recycler/audits", "/audits"],
+    },
+  ];
+}
+
+export function isNavItemActive(item: PortalNavItem, pathname: string | null, activeTab?: string): boolean {
+  if (pathname) {
+    if (item.matchPaths && item.matchPaths.includes(pathname)) {
+      return true;
+    }
+    if (pathname === item.href) {
+      return true;
+    }
+  }
+  return Boolean(activeTab && activeTab === item.id);
+}
+
 interface SidebarProps {
-  activeTab: string;
-  setActiveTab: (tab: string) => void;
+  activeTab?: string;
+  setActiveTab?: (tab: string) => void;
 }
 
 export function Sidebar({ activeTab, setActiveTab }: SidebarProps) {
   const { user } = useAuth();
   const { t } = useLanguage();
+  const pathname = usePathname();
 
   if (!user) return null;
 
-  const citizenNavItems = [
-    { id: "citizen_dashboard", label: t.navCitizenPickup, icon: Truck },
-    { id: "citizen_pickups", label: t.navCitizenTracking, icon: Clock },
-    { id: "citizen_prices", label: t.navCitizenPriceGuide, icon: TrendingUp },
-    { id: "citizen_impact", label: t.navCitizenImpact, icon: Award },
-  ];
-
-  const recyclerNavItems = [
-    { id: "dashboard", label: t.navDashboard, icon: LayoutDashboard },
-    { id: "inbox", label: t.navInbox, icon: Inbox },
-    { id: "handover", label: t.navHandover, icon: QrCode },
-    { id: "downstream", label: t.navDownstream, icon: Truck },
-    { id: "profile", label: t.navProfile, icon: FileBadge },
-    { id: "audits", label: t.navComplianceAudits, icon: ShieldCheck },
-  ];
-
-  const adminNavItems = [
-    { id: "verification", label: t.navVerificationQueue, icon: UserCheck },
-    { id: "expiry", label: t.navExpiryAlerts, icon: AlertTriangle },
-    { id: "price_board", label: t.navPriceBoard, icon: TrendingUp },
-    { id: "anomalies", label: t.navAnomalies, icon: ShieldAlert },
-    { id: "analytics", label: t.navAnalytics, icon: BarChart3 },
-  ];
+  const navItems = getPortalNavItems(user.role, t as unknown as Record<string, string>);
+  const accentColor =
+    user.role === "admin"
+      ? "bg-amber-600/20 text-amber-400 border-amber-500/40"
+      : user.role === "public"
+      ? "bg-teal-600/20 text-teal-400 border-teal-500/40"
+      : "bg-emerald-600/20 text-emerald-400 border-emerald-500/40";
 
   return (
-    <aside className="w-64 bg-slate-900 border-r border-slate-800 flex-shrink-0 flex flex-col justify-between p-4 hidden md:flex">
-      <div className="space-y-6">
-        {/* Citizen Navigation Group (Visible if public or as role) */}
-        {user.role === "public" && (
-          <div>
-            <h2 className="px-3 text-xs font-bold uppercase tracking-wider text-teal-400 mb-2">
-              {t.rolePublic}
-            </h2>
-            <nav className="space-y-1">
-              {citizenNavItems.map((item) => {
-                const Icon = item.icon;
-                const isActive = activeTab === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    data-testid={`nav-tab-${item.id}`}
-                    onClick={() => setActiveTab(item.id)}
-                    className={`w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl font-semibold text-sm transition-all ${
-                      isActive
-                        ? "bg-teal-600 text-white shadow-md shadow-teal-900/40"
-                        : "text-slate-300 hover:bg-slate-800 hover:text-white"
-                    }`}
-                  >
-                    <Icon className={`w-5 h-5 ${isActive ? "text-white" : "text-teal-400"}`} />
-                    <span>{item.label}</span>
-                  </button>
-                );
-              })}
-            </nav>
-          </div>
-        )}
-
-        {/* Recycler Navigation Group */}
-        {user.role === "recycler" && (
-          <div>
-            <h2 className="px-3 text-xs font-bold uppercase tracking-wider text-slate-400 mb-2 flex items-center justify-between">
-              <span>{t.roleRecycler}</span>
-            </h2>
-            <nav className="space-y-1">
-              {recyclerNavItems.map((item) => {
-                const Icon = item.icon;
-                const isActive = activeTab === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    data-testid={`nav-tab-${item.id}`}
-                    onClick={() => setActiveTab(item.id)}
-                    className={`w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl font-semibold text-sm transition-all ${
-                      isActive
-                        ? "bg-emerald-600 text-white shadow-md shadow-emerald-900/40"
-                        : "text-slate-300 hover:bg-slate-800 hover:text-white"
-                    }`}
-                  >
-                    <Icon className={`w-5 h-5 ${isActive ? "text-white" : "text-emerald-400"}`} />
-                    <span>{item.label}</span>
-                  </button>
-                );
-              })}
-            </nav>
-          </div>
-        )}
-
-        {/* Admin Navigation Group */}
-        {user.role === "admin" && (
-          <div>
-            <h2 className="px-3 text-xs font-bold uppercase tracking-wider text-amber-400/90 mb-2 flex items-center justify-between">
-              <span>{t.roleAdmin}</span>
-            </h2>
-            <nav className="space-y-1">
-              {adminNavItems.map((item) => {
-                const Icon = item.icon;
-                const isActive = activeTab === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    data-testid={`nav-tab-${item.id}`}
-                    onClick={() => setActiveTab(item.id)}
-                    className={`w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl font-semibold text-sm transition-all ${
-                      isActive
-                        ? "bg-amber-600 text-white shadow-md shadow-amber-900/40"
-                        : "text-slate-300 hover:bg-slate-800 hover:text-white"
-                    }`}
-                  >
-                    <Icon className={`w-5 h-5 ${isActive ? "text-white" : "text-amber-400"}`} />
-                    <span>{item.label}</span>
-                  </button>
-                );
-              })}
-            </nav>
-          </div>
+    <aside className="hidden md:flex md:w-64 flex-col bg-slate-900 border-r border-slate-800 flex-shrink-0">
+      <div className="p-4 border-b border-slate-800/80">
+        <div className="text-[11px] font-black uppercase tracking-wider text-slate-400">
+          {user.role === "admin"
+            ? "Government Admin Portal"
+            : user.role === "public"
+            ? "Citizen Portal"
+            : "Authorized Recycler Portal"}
+        </div>
+        <div className="text-xs font-bold text-white mt-0.5 truncate">{user.name}</div>
+        {user.recyclerId && (
+          <div className="text-[11px] font-mono text-emerald-400 mt-0.5">{user.recyclerId}</div>
         )}
       </div>
 
-      {/* Footer Info */}
-      <div className="pt-4 border-t border-slate-800">
-        <div className="bg-slate-800/80 rounded-xl p-3 border border-slate-700">
-          <div className="flex items-center space-x-2">
-            <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse"></span>
-            <p className="text-xs font-bold text-slate-200">E-Waste Rules 2022</p>
-          </div>
-          <p className="text-[11px] text-slate-400 mt-1">
-            CPCB EPR Traceability System
-          </p>
-        </div>
+      <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
+        {navItems.map((item) => {
+          const Icon = item.icon;
+          const active = isNavItemActive(item, pathname, activeTab);
+          return (
+            <Link
+              key={item.id}
+              href={item.href}
+              data-testid={`nav-${item.id}`}
+              onClick={() => {
+                if (setActiveTab) setActiveTab(item.id);
+              }}
+              className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-bold border transition ${
+                active
+                  ? accentColor
+                  : "border-transparent text-slate-400 hover:text-white hover:bg-slate-800/70"
+              }`}
+            >
+              <Icon className="w-4 h-4 flex-shrink-0" />
+              <span className="truncate">{item.label}</span>
+            </Link>
+          );
+        })}
+      </nav>
+
+      <div className="p-4 border-t border-slate-800 text-[11px] text-slate-500">
+        E-Waste (Management) Rules, 2022 • CPCB Traceability
       </div>
     </aside>
   );
