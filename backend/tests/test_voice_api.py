@@ -52,7 +52,7 @@ except ModuleNotFoundError:
 
         raise AuthenticationError("Authorization header with Bearer token is required.")
 
-    async def _stub_get_current_user_optional():
+    async def _stub_get_optional_current_user():
         return None
 
     async def _stub_get_db():
@@ -60,7 +60,7 @@ except ModuleNotFoundError:
 
     deps_stub = types.ModuleType("app.api.deps")
     deps_stub.get_current_user = _stub_get_current_user
-    deps_stub.get_current_user_optional = _stub_get_current_user_optional
+    deps_stub.get_optional_current_user = _stub_get_optional_current_user
     deps_stub.get_db = _stub_get_db
     sys.modules["app.api.deps"] = deps_stub
 
@@ -70,7 +70,7 @@ except ModuleNotFoundError:
 
 from datetime import timedelta
 
-from app.api.deps import get_current_user_optional, get_db
+from app.api.deps import get_db, get_optional_current_user
 from app.api.v1.voice import MAX_AUDIO_BYTES, router as voice_router
 from app.core.config import settings
 from app.core.errors import AppError, app_error_handler, generic_http_error_handler
@@ -117,7 +117,7 @@ class TestVoiceApi(unittest.TestCase):
         self.app.dependency_overrides[get_db] = lambda: _FakeSession(self.dummy_user)
 
     def _override_auth(self):
-        self.app.dependency_overrides[get_current_user_optional] = lambda: self.dummy_user
+        self.app.dependency_overrides[get_optional_current_user] = lambda: self.dummy_user
 
     def _voice_upload(self, client: TestClient, **kwargs):
         return client.post(
@@ -149,15 +149,17 @@ class TestVoiceApi(unittest.TestCase):
         self.assertEqual(res.status_code, 503)
         self.assertEqual(res.json()["error"]["code"], "VOICE_SERVICE_UNAVAILABLE")
 
-    def test_malformed_bearer_token_is_rejected(self):
+    def test_unrecognized_bearer_token_falls_back_to_anonymous(self):
+        """A local/non-backend token must not 401 - it degrades to anon like lots/pickup."""
         client = TestClient(self.app)
         res = self._voice_upload(
             client, headers={"Authorization": "Bearer not-a-real-jwt"}
         )
-        self.assertEqual(res.status_code, 401)
-        self.assertEqual(res.json()["error"]["code"], "AUTH_INVALID_CREDENTIALS")
+        self.assertNotEqual(res.status_code, 401)
+        self.assertEqual(res.status_code, 503)
+        self.assertEqual(res.json()["error"]["code"], "VOICE_SERVICE_UNAVAILABLE")
 
-    def test_expired_bearer_token_is_rejected(self):
+    def test_expired_bearer_token_falls_back_to_anonymous(self):
         client = TestClient(self.app)
         expired = create_access_token(
             subject=str(self.user_id),
@@ -167,8 +169,18 @@ class TestVoiceApi(unittest.TestCase):
         res = self._voice_upload(
             client, headers={"Authorization": f"Bearer {expired}"}
         )
-        self.assertEqual(res.status_code, 401)
-        self.assertEqual(res.json()["error"]["code"], "AUTH_INVALID_CREDENTIALS")
+        self.assertNotEqual(res.status_code, 401)
+        self.assertEqual(res.status_code, 503)
+        self.assertEqual(res.json()["error"]["code"], "VOICE_SERVICE_UNAVAILABLE")
+
+    def test_malformed_authorization_header_falls_back_to_anonymous(self):
+        """A non-Bearer Authorization header is treated as no credentials at all."""
+        client = TestClient(self.app)
+        res = self._voice_upload(
+            client, headers={"Authorization": "Token locally-generated-id"}
+        )
+        self.assertNotEqual(res.status_code, 401)
+        self.assertEqual(res.status_code, 503)
 
     def test_rejects_empty_audio(self):
         self._override_auth()
