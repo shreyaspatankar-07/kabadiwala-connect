@@ -3,6 +3,7 @@
 import os
 import sys
 import unittest
+import uuid
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -51,18 +52,29 @@ except ModuleNotFoundError:
 
         raise AuthenticationError("Authorization header with Bearer token is required.")
 
+    async def _stub_get_current_user_optional():
+        return None
+
+    async def _stub_get_db():
+        yield None
+
     deps_stub = types.ModuleType("app.api.deps")
     deps_stub.get_current_user = _stub_get_current_user
+    deps_stub.get_current_user_optional = _stub_get_current_user_optional
+    deps_stub.get_db = _stub_get_db
     sys.modules["app.api.deps"] = deps_stub
 
     schema_stub = types.ModuleType("app.models.schema")
     schema_stub.User = object
     sys.modules["app.models.schema"] = schema_stub
 
-from app.api.deps import get_current_user
+from datetime import timedelta
+
+from app.api.deps import get_current_user_optional, get_db
 from app.api.v1.voice import MAX_AUDIO_BYTES, router as voice_router
 from app.core.config import settings
 from app.core.errors import AppError, app_error_handler, generic_http_error_handler
+from app.core.security import create_access_token
 
 
 def _build_test_app() -> FastAPI:
@@ -73,21 +85,90 @@ def _build_test_app() -> FastAPI:
     return app
 
 
+class _FakeResult:
+    def __init__(self, value):
+        self._value = value
+
+    def scalar_one_or_none(self):
+        return self._value
+
+
+class _FakeSession:
+    """Stands in for AsyncSession so get_current_user can resolve a User row."""
+
+    def __init__(self, user):
+        self._user = user
+
+    async def execute(self, *args, **kwargs):
+        return _FakeResult(self._user)
+
+
 class TestVoiceApi(unittest.TestCase):
     def setUp(self):
         self.app = _build_test_app()
-        self.dummy_user = SimpleNamespace(id="user-1", collector_id="KC-C-7821", is_active=True)
+        self.user_id = uuid.uuid4()
+        self.dummy_user = SimpleNamespace(
+            id=self.user_id,
+            collector_id="KC-C-7821",
+            role=SimpleNamespace(value="collector"),
+            is_active=True,
+        )
+        # The voice endpoint must never require a live DB to authenticate.
+        self.app.dependency_overrides[get_db] = lambda: _FakeSession(self.dummy_user)
 
     def _override_auth(self):
-        self.app.dependency_overrides[get_current_user] = lambda: self.dummy_user
+        self.app.dependency_overrides[get_current_user_optional] = lambda: self.dummy_user
 
-    def test_requires_authentication(self):
-        client = TestClient(self.app)
-        res = client.post(
+    def _voice_upload(self, client: TestClient, **kwargs):
+        return client.post(
             "/api/v1/voice/parse-lot",
             files={"audio": ("sample.m4a", b"fake-audio-bytes", "audio/mp4")},
+            **kwargs,
+        )
+
+    def test_collector_session_without_jwt_is_accepted(self):
+        """PIN-only collector sessions send no Bearer token and must not get 401."""
+        client = TestClient(self.app)
+        with patch.object(settings, "GROQ_API_KEY", None):
+            res = self._voice_upload(client)
+        self.assertNotEqual(res.status_code, 401)
+        self.assertEqual(res.status_code, 503)
+        self.assertEqual(res.json()["error"]["code"], "VOICE_SERVICE_UNAVAILABLE")
+
+    def test_valid_bearer_jwt_is_accepted(self):
+        client = TestClient(self.app)
+        token = create_access_token(
+            subject=str(self.user_id),
+            role="collector",
+            extra_claims={"collector_id": "KC-C-7821"},
+        )
+        with patch.object(settings, "GROQ_API_KEY", None):
+            res = self._voice_upload(
+                client, headers={"Authorization": f"Bearer {token}"}
+            )
+        self.assertEqual(res.status_code, 503)
+        self.assertEqual(res.json()["error"]["code"], "VOICE_SERVICE_UNAVAILABLE")
+
+    def test_malformed_bearer_token_is_rejected(self):
+        client = TestClient(self.app)
+        res = self._voice_upload(
+            client, headers={"Authorization": "Bearer not-a-real-jwt"}
         )
         self.assertEqual(res.status_code, 401)
+        self.assertEqual(res.json()["error"]["code"], "AUTH_INVALID_CREDENTIALS")
+
+    def test_expired_bearer_token_is_rejected(self):
+        client = TestClient(self.app)
+        expired = create_access_token(
+            subject=str(self.user_id),
+            role="collector",
+            expires_delta=timedelta(minutes=-5),
+        )
+        res = self._voice_upload(
+            client, headers={"Authorization": f"Bearer {expired}"}
+        )
+        self.assertEqual(res.status_code, 401)
+        self.assertEqual(res.json()["error"]["code"], "AUTH_INVALID_CREDENTIALS")
 
     def test_rejects_empty_audio(self):
         self._override_auth()

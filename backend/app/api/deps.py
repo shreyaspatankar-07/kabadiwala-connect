@@ -47,6 +47,22 @@ async def get_current_user(
     return user
 
 
+async def get_current_user_optional(
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(security_scheme)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> User | None:
+    """Validate a Bearer JWT when one is supplied; allow JWT-less collector sessions.
+
+    Same collector-compatible pattern used by ``lots.py`` and ``pickup.py``, but
+    stricter: a supplied-but-invalid/expired Bearer token still raises ``401``
+    instead of being silently downgraded to an anonymous request.
+    """
+    if not credentials:
+        return None
+
+    return await get_current_user(credentials=credentials, db=db)
+
+
 async def get_optional_current_user(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(security_scheme)],
     db: Annotated[AsyncSession, Depends(get_db)],

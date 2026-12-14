@@ -8,7 +8,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Form, UploadFile, status
 
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user_optional
 from app.core.errors import AppError
 from app.models.schema import User
 from app.schemas.voice import VoiceLotParseResponse
@@ -83,11 +83,18 @@ def _validate_audio_metadata(filename: str | None, content_type: str | None) -> 
     summary="Transcribe and parse multilingual voice lot intake",
 )
 async def parse_voice_lot(
-    current_user: Annotated[User, Depends(get_current_user)],
+    current_user: Annotated[User | None, Depends(get_current_user_optional)] = None,
     audio: UploadFile = File(..., description="Audio recording (.m4a, .wav, .webm, .mp3, max 5 MB)"),
     lang: str = Form("auto", description="Language hint: mr, hi, en, or auto"),
 ) -> VoiceLotParseResponse:
-    """Transcribe a collector voice recording and extract lot category and weight."""
+    """Transcribe a collector voice recording and extract lot category and weight.
+
+    Authentication matches ``/lots`` and ``/pickup``: a valid Bearer JWT is
+    validated and attributed to the caller, while a collector app session that
+    has not obtained a backend JWT yet is still accepted (the 5 MB upload cap,
+    8-second transcription deadline and per-caller rate limiting still apply).
+    A malformed or expired Bearer token is rejected with ``401``.
+    """
     _ = current_user
     normalized_lang = (lang or "auto").strip().lower()
     if normalized_lang not in ALLOWED_LANGUAGES:
