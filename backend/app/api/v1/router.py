@@ -17,6 +17,7 @@ from app.api.v1.recyclers import router as recyclers_router
 from app.api.v1.safety import router as safety_router
 from app.api.v1.sync import router as sync_router
 from app.api.v1.verify import router as verify_router
+from app.api.v1.voice import router as voice_router
 
 api_v1_router = APIRouter(prefix="/api/v1")
 
@@ -36,3 +37,4 @@ api_v1_router.include_router(collectors_router)
 api_v1_router.include_router(compliance_router)
 api_v1_router.include_router(pickup_router)
 api_v1_router.include_router(pickups_alias_router)
+api_v1_router.include_router(voice_router)

@@ -29,6 +29,13 @@ class Settings(BaseSettings):
     TWILIO_PHONE_NUMBER: str | None = Field(default=None, description="Twilio Sender Phone Number")
     FAST2SMS_API_KEY: str | None = Field(default=None, description="Fast2SMS API Key for India SMS route")
 
+    # Hybrid Multilingual Voice-First Lot Intake (Groq STT + optional LLM parser)
+    GROQ_API_KEY: str | None = Field(default=None, description="Groq API key for voice transcription and parsing")
+    GROQ_STT_MODEL: str = Field(default="whisper-large-v3-turbo", description="Groq Whisper STT model")
+    GROQ_PARSE_MODEL: str = Field(default="openai/gpt-oss-20b", description="Groq LLM fallback parser model")
+    GROQ_ENABLE_LLM_PARSER: bool = Field(default=False, description="Enable optional LLM parser fallback")
+    GROQ_TIMEOUT_SECONDS: float = Field(default=8.0, description="Overall deadline for voice parsing in seconds")
+
     model_config = SettingsConfigDict(
         env_file=(".env", "backend/.env", "../.env"),
         env_file_encoding="utf-8",

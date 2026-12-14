@@ -1,0 +1,250 @@
+"""Async Groq STT & hybrid voice parsing service for Kabadiwala Connect."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import time
+from pathlib import Path
+
+import httpx
+from fastapi import status
+from pydantic import ValidationError
+
+from app.core.config import settings
+from app.core.errors import AppError
+from app.schemas.voice import (
+    CANONICAL_VOICE_CATEGORIES,
+    LLMVoiceFallbackOutput,
+    VoiceLotParseResponse,
+)
+from app.services.voice_parser import parse_voice_transcript
+
+logger = logging.getLogger("kabadiwala.voice")
+
+GROQ_TRANSCRIPTIONS_URL = "https://api.groq.com/openai/v1/audio/transcriptions"
+GROQ_CHAT_COMPLETIONS_URL = "https://api.groq.com/openai/v1/chat/completions"
+MIN_LLM_BUDGET_SECONDS = 1.5
+
+
+async def _transcribe_with_groq(
+    *,
+    temp_file_path: Path,
+    filename: str,
+    content_type: str,
+    lang: str,
+    timeout_seconds: float,
+) -> str:
+    if not settings.GROQ_API_KEY:
+        raise AppError(
+            code="VOICE_SERVICE_UNAVAILABLE",
+            message="Voice transcription service is not configured.",
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
+
+    data: dict[str, str] = {"model": settings.GROQ_STT_MODEL}
+    if lang in {"mr", "hi", "en"}:
+        data["language"] = lang
+
+    headers = {"Authorization": f"Bearer {settings.GROQ_API_KEY}"}
+
+    try:
+        async with httpx.AsyncClient(timeout=timeout_seconds) as client:
+            with temp_file_path.open("rb") as audio_fp:
+                files = {"file": (filename, audio_fp, content_type)}
+                response = await client.post(
+                    GROQ_TRANSCRIPTIONS_URL,
+                    headers=headers,
+                    data=data,
+                    files=files,
+                )
+    except httpx.TimeoutException as exc:
+        logger.warning("Groq STT request timed out")
+        raise AppError(
+            code="TRANSCRIPTION_TIMEOUT",
+            message="Voice transcription timed out. Please try again.",
+            status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+        ) from exc
+    except httpx.RequestError as exc:
+        logger.warning("Groq STT network error: %s", type(exc).__name__)
+        raise AppError(
+            code="VOICE_SERVICE_UNAVAILABLE",
+            message="Voice transcription service is temporarily unavailable.",
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        ) from exc
+
+    if response.status_code == status.HTTP_429_TOO_MANY_REQUESTS:
+        raise AppError(
+            code="VOICE_RATE_LIMITED",
+            message="Voice service rate limit exceeded. Please retry shortly.",
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+        )
+
+    if response.status_code in {
+        status.HTTP_400_BAD_REQUEST,
+        status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+        status.HTTP_422_UNPROCESSABLE_ENTITY,
+    }:
+        raise AppError(
+            code="INVALID_AUDIO_FORMAT",
+            message="Uploaded audio could not be decoded by the transcription service.",
+            status_code=status.HTTP_400_BAD_REQUEST,
+        )
+
+    if response.status_code in {status.HTTP_401_UNAUTHORIZED, status.HTTP_403_FORBIDDEN}:
+        logger.error("Groq STT authentication rejected (status=%s)", response.status_code)
+        raise AppError(
+            code="VOICE_SERVICE_UNAVAILABLE",
+            message="Voice transcription service credentials are invalid.",
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
+
+    if response.status_code >= 500:
+        logger.warning("Groq STT upstream failure (status=%s)", response.status_code)
+        raise AppError(
+            code="VOICE_SERVICE_UNAVAILABLE",
+            message="Voice transcription service is temporarily unavailable.",
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
+
+    if response.status_code != status.HTTP_200_OK:
+        raise AppError(
+            code="TRANSCRIPTION_FAILED",
+            message="Voice transcription failed.",
+            status_code=status.HTTP_502_BAD_GATEWAY,
+        )
+
+    try:
+        payload = response.json()
+    except ValueError as exc:
+        raise AppError(
+            code="TRANSCRIPTION_FAILED",
+            message="Invalid response received from transcription service.",
+            status_code=status.HTTP_502_BAD_GATEWAY,
+        ) from exc
+
+    transcript = str(payload.get("text") or "").strip()
+    return transcript
+
+
+async def _run_optional_llm_fallback(
+    *,
+    transcript: str,
+    det_result: VoiceLotParseResponse,
+    timeout_seconds: float,
+) -> VoiceLotParseResponse:
+    if not settings.GROQ_API_KEY or not transcript.strip():
+        return det_result
+
+    system_prompt = (
+        "Extract e-waste category and weight_kg from the user's speech transcript. "
+        f"Allowed categories: {', '.join(CANONICAL_VOICE_CATEGORIES)}. "
+        "Return strict JSON only: "
+        '{"category": string|null, "weight_kg": number|null, "clarification_prompt": string|null}. '
+        "Never guess ambiguous categories (like generic TV/monitor) or prices per kg as weights."
+    )
+    headers = {
+        "Authorization": f"Bearer {settings.GROQ_API_KEY}",
+        "Content-Type": "application/json",
+    }
+    body = {
+        "model": settings.GROQ_PARSE_MODEL,
+        "temperature": 0.0,
+        "response_format": {"type": "json_object"},
+        "messages": [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": transcript},
+        ],
+    }
+
+    try:
+        async with httpx.AsyncClient(timeout=timeout_seconds) as client:
+            response = await client.post(GROQ_CHAT_COMPLETIONS_URL, headers=headers, json=body)
+        if response.status_code != status.HTTP_200_OK:
+            return det_result
+        raw_content = (
+            response.json()
+            .get("choices", [{}])[0]
+            .get("message", {})
+            .get("content", "{}")
+        )
+        parsed = LLMVoiceFallbackOutput.model_validate(json.loads(raw_content))
+    except (httpx.HTTPError, ValueError, KeyError, ValidationError):
+        return det_result
+
+    # Never overwrite reliably extracted deterministic fields
+    merged_category = det_result.category if det_result.category is not None else parsed.category
+    merged_weight = det_result.weight_kg if det_result.weight_kg is not None else parsed.weight_kg
+
+    if merged_category is None and merged_weight is None:
+        return det_result
+
+    if merged_category is not None and merged_weight is not None:
+        return VoiceLotParseResponse(
+            transcript=det_result.transcript,
+            category=merged_category,
+            weight_kg=merged_weight,
+            confidence="medium",
+            status="success",
+            source="hybrid_llm",
+            requires_confirmation=True,
+            clarification_prompt=None,
+        )
+
+    return VoiceLotParseResponse(
+        transcript=det_result.transcript,
+        category=merged_category,
+        weight_kg=merged_weight,
+        confidence="medium",
+        status="partial",
+        source="hybrid_llm",
+        requires_confirmation=True,
+        clarification_prompt=parsed.clarification_prompt or det_result.clarification_prompt,
+    )
+
+
+async def transcribe_and_parse_lot(
+    *,
+    temp_file_path: Path,
+    filename: str,
+    content_type: str,
+    lang: str = "auto",
+) -> VoiceLotParseResponse:
+    """Transcribe audio via Groq and parse lot fields within the strict overall deadline."""
+    deadline = float(settings.GROQ_TIMEOUT_SECONDS)
+
+    async def _pipeline() -> VoiceLotParseResponse:
+        started_at = time.monotonic()
+        transcript = await _transcribe_with_groq(
+            temp_file_path=temp_file_path,
+            filename=filename,
+            content_type=content_type,
+            lang=lang,
+            timeout_seconds=deadline,
+        )
+        result = parse_voice_transcript(transcript)
+
+        elapsed = time.monotonic() - started_at
+        remaining = deadline - elapsed
+        if (
+            settings.GROQ_ENABLE_LLM_PARSER
+            and result.status != "success"
+            and remaining > MIN_LLM_BUDGET_SECONDS
+        ):
+            result = await _run_optional_llm_fallback(
+                transcript=transcript,
+                det_result=result,
+                timeout_seconds=remaining,
+            )
+        return result
+
+    try:
+        return await asyncio.wait_for(_pipeline(), timeout=deadline)
+    except asyncio.TimeoutError as exc:
+        logger.warning("Overall voice parsing deadline (%.1fs) exceeded", deadline)
+        raise AppError(
+            code="TRANSCRIPTION_TIMEOUT",
+            message="Voice processing timed out. Please try again.",
+            status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+        ) from exc
