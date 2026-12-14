@@ -622,8 +622,14 @@ void main() {
     // Both fields are held at once, so neither prompt may appear again.
     expect(find.text('Mixed Plastics'), findsOneWidget);
     expect(find.textContaining('2 kg'), findsWidgets);
+    // Match the exact clarification questions: a bare `textContaining('weigh')`
+    // also matches static helper copy such as "Auto-syncs weight from BLE
+    // scale" and would fail for the wrong reason.
     expect(find.textContaining('Which material type'), findsNothing);
-    expect(find.textContaining('weigh'), findsNothing);
+    expect(
+      find.text('How much does it weigh, in kilograms?'),
+      findsNothing,
+    );
 
     // Finalizing shows BOTH merged fields in a single quiet chip.
     await tester

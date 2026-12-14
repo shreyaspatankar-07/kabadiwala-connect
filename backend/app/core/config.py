@@ -1,4 +1,4 @@
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -35,6 +35,26 @@ class Settings(BaseSettings):
     GROQ_PARSE_MODEL: str = Field(default="openai/gpt-oss-20b", description="Groq LLM fallback parser model")
     GROQ_ENABLE_LLM_PARSER: bool = Field(default=False, description="Enable optional LLM parser fallback")
     GROQ_TIMEOUT_SECONDS: float = Field(default=8.0, description="Overall deadline for voice parsing in seconds")
+
+    @field_validator(
+        "GROQ_API_KEY",
+        "GROQ_STT_MODEL",
+        "GROQ_PARSE_MODEL",
+        "TWILIO_ACCOUNT_SID",
+        "TWILIO_AUTH_TOKEN",
+        "TWILIO_PHONE_NUMBER",
+        "FAST2SMS_API_KEY",
+        mode="after",
+    )
+    @classmethod
+    def _strip_env_whitespace(cls, value: str | None) -> str | None:
+        """Strip stray whitespace/newlines that secret managers leave in env vars.
+
+        A trailing newline in ``GROQ_API_KEY`` becomes an illegal HTTP header
+        value, so httpcore raises ``LocalProtocolError`` before the request ever
+        leaves the process and callers only see a generic 503.
+        """
+        return value.strip() if isinstance(value, str) else value
 
     model_config = SettingsConfigDict(
         env_file=(".env", "backend/.env", "../.env"),

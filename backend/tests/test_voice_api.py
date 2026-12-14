@@ -8,6 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import httpx
 from fastapi import FastAPI
 from fastapi.exceptions import HTTPException
 from fastapi.testclient import TestClient
@@ -284,6 +285,89 @@ class TestVoiceApi(unittest.TestCase):
 
         self.assertEqual(res.status_code, 429)
         self.assertEqual(res.json()["error"]["code"], "VOICE_RATE_LIMITED")
+
+    def test_api_key_whitespace_is_stripped_before_use(self):
+        """A trailing newline in GROQ_API_KEY must not produce an illegal header."""
+        self._override_auth()
+        client = TestClient(self.app)
+
+        mock_resp = MagicMock()
+        mock_resp.status_code = 200
+        mock_resp.json.return_value = {"text": "पाच किलो पीसीबी"}
+
+        mock_client = AsyncMock()
+        mock_client.__aenter__.return_value = mock_client
+        mock_client.post.return_value = mock_resp
+
+        with (
+            patch.object(settings, "GROQ_API_KEY", "  gsk_dummy_key\n"),
+            patch.object(settings, "GROQ_ENABLE_LLM_PARSER", False),
+            patch("app.services.voice_service.httpx.AsyncClient", return_value=mock_client),
+        ):
+            res = client.post(
+                "/api/v1/voice/parse-lot",
+                files={"audio": ("lot.m4a", b"fake-m4a", "audio/mp4")},
+            )
+
+        self.assertEqual(res.status_code, 200)
+        sent_headers = mock_client.post.call_args.kwargs["headers"]
+        self.assertEqual(sent_headers["Authorization"], "Bearer gsk_dummy_key")
+
+    def test_local_protocol_error_returns_503_without_leaking_key(self):
+        """A malformed header raises before send; it must be logged, not leaked."""
+        self._override_auth()
+        client = TestClient(self.app)
+
+        mock_client = AsyncMock()
+        mock_client.__aenter__.return_value = mock_client
+        mock_client.post.side_effect = httpx.LocalProtocolError(
+            "Illegal header value b'Bearer gsk_secret_value\\n'"
+        )
+
+        with (
+            patch.object(settings, "GROQ_API_KEY", "gsk_secret_value"),
+            patch("app.services.voice_service.httpx.AsyncClient", return_value=mock_client),
+            self.assertLogs("kabadiwala.voice", level="ERROR") as logs,
+        ):
+            res = client.post(
+                "/api/v1/voice/parse-lot",
+                files={"audio": ("lot.m4a", b"fake-m4a", "audio/mp4")},
+            )
+
+        self.assertEqual(res.status_code, 503)
+        self.assertEqual(res.json()["error"]["code"], "VOICE_SERVICE_UNAVAILABLE")
+        joined = " ".join(logs.output)
+        self.assertNotIn("gsk_secret_value", joined)
+        self.assertIn("REDACTED", joined)
+
+    def test_groq_400_logs_status_and_body(self):
+        """A non-200 from Groq must log the exact status code and error body."""
+        self._override_auth()
+        client = TestClient(self.app)
+
+        mock_resp = MagicMock()
+        mock_resp.status_code = 400
+        mock_resp.text = '{"error":{"message":"model not found"}}'
+
+        mock_client = AsyncMock()
+        mock_client.__aenter__.return_value = mock_client
+        mock_client.post.return_value = mock_resp
+
+        with (
+            patch.object(settings, "GROQ_API_KEY", "gsk_test_dummy"),
+            patch("app.services.voice_service.httpx.AsyncClient", return_value=mock_client),
+            self.assertLogs("kabadiwala.voice", level="ERROR") as logs,
+        ):
+            res = client.post(
+                "/api/v1/voice/parse-lot",
+                files={"audio": ("lot.m4a", b"fake-m4a", "audio/mp4")},
+            )
+
+        self.assertEqual(res.status_code, 400)
+        joined = " ".join(logs.output)
+        self.assertIn("status=400", joined)
+        self.assertIn("model not found", joined)
+        self.assertNotIn("gsk_test_dummy", joined)
 
 
 if __name__ == "__main__":
