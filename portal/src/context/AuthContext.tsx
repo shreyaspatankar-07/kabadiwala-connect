@@ -1,7 +1,16 @@
 "use client";
 
-import React, { createContext, useContext, useState, useEffect } from "react";
+import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
+import { useRouter } from "next/navigation";
 import { UserRole, UserSession } from "../lib/types";
+import {
+  SESSION_KEY,
+  INTENDED_PATH_KEY,
+  purgeAuthStorage,
+  markLoggedOut,
+  isMarkedLoggedOut,
+  clearLoggedOutMark,
+} from "../lib/authStorage";
 export type { UserRole, UserSession } from "../lib/types";
 
 interface AuthContextType {
@@ -17,7 +26,8 @@ interface AuthContextType {
     phone: string,
     address: string
   ) => Promise<boolean>;
-  logout: () => void;
+  /** Full session purge. Resets memory state, wipes storage/cookies and redirects to /login. */
+  logout: (redirectTo?: string) => void;
   switchRole: (role: UserRole) => void;
 }
 
@@ -52,30 +62,46 @@ const defaultAdminUser: UserSession = {
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const router = useRouter();
   // Start logged OUT by default so user always sees the role selection & login screen first
   const [user, setUser] = useState<UserSession | null>(null);
   const [isHydrated, setIsHydrated] = useState<boolean>(false);
   const [sessionExpiredMessage, setSessionExpiredMessage] = useState<string | null>(null);
 
   useEffect(() => {
-    const saved = localStorage.getItem("kc_portal_session");
-    if (saved) {
+    // Never resurrect a session after an explicit logout: the sentinel wins over
+    // any session blob that a previous tab or a stale write left in storage.
+    if (isMarkedLoggedOut()) {
+      purgeAuthStorage();
+      setUser(null);
+      setIsHydrated(true);
+    } else {
+      let restored: UserSession | null = null;
       try {
-        setUser(JSON.parse(saved));
+        const saved = localStorage.getItem(SESSION_KEY);
+        if (saved) restored = JSON.parse(saved) as UserSession;
       } catch {
+        restored = null;
+      }
+      if (restored && restored.role) {
+        setUser(restored);
+      } else {
+        // Corrupt or partial blob — drop it rather than render a half session.
+        purgeAuthStorage();
         setUser(null);
       }
+      setIsHydrated(true);
     }
-    setIsHydrated(true);
 
     const handleSessionExpired = () => {
+      purgeAuthStorage();
       setUser(null);
-      localStorage.removeItem("kc_portal_session");
       setSessionExpiredMessage("Session expired — please sign in again");
+      router.replace("/login");
     };
     window.addEventListener("kc:session-expired", handleSessionExpired);
     return () => window.removeEventListener("kc:session-expired", handleSessionExpired);
-  }, []);
+  }, [router]);
 
   const clearSessionExpiredMessage = () => setSessionExpiredMessage(null);
 
@@ -154,9 +180,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       };
     }
 
+    clearLoggedOutMark();
     setUser(newUser);
     setSessionExpiredMessage(null);
-    localStorage.setItem("kc_portal_session", JSON.stringify(newUser));
+    localStorage.setItem(SESSION_KEY, JSON.stringify(newUser));
   };
 
   const register = async (
@@ -193,8 +220,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         isVerified: true,
       };
 
+      clearLoggedOutMark();
       setUser(newUser);
-      localStorage.setItem("kc_portal_session", JSON.stringify(newUser));
+      localStorage.setItem(SESSION_KEY, JSON.stringify(newUser));
       return true;
     } catch {
       const newUser: UserSession = {
@@ -207,29 +235,44 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         isVerified: true,
       };
 
+      clearLoggedOutMark();
       setUser(newUser);
-      localStorage.setItem("kc_portal_session", JSON.stringify(newUser));
+      localStorage.setItem(SESSION_KEY, JSON.stringify(newUser));
       return true;
     }
   };
 
-  const logout = () => {
-    setUser(null);
-    setSessionExpiredMessage(null);
-    localStorage.removeItem("kc_portal_session");
-    if (typeof window !== "undefined") {
-      sessionStorage.removeItem("kc_intended_path");
-    }
-  };
+  /**
+   * Full logout: purge every session artefact (memory + localStorage +
+   * sessionStorage + cookies), leave a sentinel so hydration cannot restore a
+   * demo/default user, then hard-navigate to the login route.
+   */
+  const logout = useCallback(
+    (redirectTo: string = "/login") => {
+      markLoggedOut();
+      purgeAuthStorage();
+      setUser(null);
+      setSessionExpiredMessage(null);
+      // Drop any "come back here after login" hint so the next login is clean.
+      try {
+        window.sessionStorage.removeItem(INTENDED_PATH_KEY);
+      } catch {
+        /* ignore */
+      }
+      router.replace(redirectTo);
+    },
+    [router]
+  );
 
   const switchRole = (role: UserRole) => {
     let newUser = defaultRecyclerUser;
     if (role === "admin") newUser = defaultAdminUser;
     if (role === "public") newUser = defaultPublicUser;
 
+    clearLoggedOutMark();
     setUser(newUser);
     setSessionExpiredMessage(null);
-    localStorage.setItem("kc_portal_session", JSON.stringify(newUser));
+    localStorage.setItem(SESSION_KEY, JSON.stringify(newUser));
   };
 
   return (

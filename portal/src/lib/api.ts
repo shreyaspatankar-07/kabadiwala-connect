@@ -7,6 +7,7 @@ import {
   PortalDashboardMetrics,
   EwasteCategory,
 } from "./types";
+import { SESSION_KEY, INTENDED_PATH_KEY, purgeAuthStorage } from "./authStorage";
 
 // Centralized API Base configuration
 function resolveApiBase(): string {
@@ -29,7 +30,7 @@ export function getAuthHeaders(): Record<string, string> {
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   if (typeof window !== "undefined") {
     try {
-      const saved = localStorage.getItem("kc_portal_session");
+      const saved = localStorage.getItem(SESSION_KEY);
       if (saved) {
         const session = JSON.parse(saved);
         if (session?.token) {
@@ -43,10 +44,11 @@ export function getAuthHeaders(): Record<string, string> {
 
 export function handleAuthStatus(res: Response): void {
   if (res.status === 401 && typeof window !== "undefined") {
-    localStorage.removeItem("kc_portal_session");
+    // A 401 means the token is dead: purge every session artefact, not just the blob.
+    purgeAuthStorage();
     const currentPath = window.location.pathname;
     if (currentPath && currentPath !== "/" && !currentPath.startsWith("/pickup")) {
-      sessionStorage.setItem("kc_intended_path", currentPath + window.location.search);
+      sessionStorage.setItem(INTENDED_PATH_KEY, currentPath + window.location.search);
     }
     window.dispatchEvent(new CustomEvent("kc:session-expired"));
   }

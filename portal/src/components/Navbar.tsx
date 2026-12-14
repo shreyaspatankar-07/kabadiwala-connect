@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { useRouter } from "next/navigation";
 import { useAuth } from "../context/AuthContext";
 import { useLanguage } from "../context/LanguageContext";
 import { Locale } from "../lib/i18n";
@@ -9,6 +10,7 @@ import { LogOut, Globe } from "lucide-react";
 export function Navbar() {
   const { user, logout } = useAuth();
   const { locale, setLocale, t } = useLanguage();
+  const router = useRouter();
 
   return (
     <header className="bg-slate-900 text-white border-b border-slate-800 sticky top-0 z-50">
@@ -61,16 +63,21 @@ export function Navbar() {
                 {user.name.substring(0, 2).toUpperCase()}
               </div>
               <button
-                onClick={logout}
+                type="button"
+                data-testid="btn-logout"
+                onClick={() => logout("/login")}
                 className="p-1.5 text-slate-400 hover:text-red-400 transition rounded-lg hover:bg-slate-800"
                 title={t.btnSignOut}
+                aria-label={t.btnSignOut}
               >
                 <LogOut className="w-4 h-4" />
               </button>
             </div>
           ) : (
             <button
+              type="button"
               data-testid="btn-nav-login"
+              onClick={() => router.push("/login")}
               className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-extrabold transition shadow shadow-emerald-950"
             >
               {t.btnLogin}

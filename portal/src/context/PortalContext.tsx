@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useAuth } from "./AuthContext";
 import { useLanguage } from "./LanguageContext";
 import { UserRole } from "../lib/types";
+import { INTENDED_PATH_KEY } from "../lib/authStorage";
 
 interface PortalContextType {
   getDefaultRouteForRole: (role: UserRole) => string;
@@ -27,9 +28,9 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
 
   const consumeIntendedPath = useCallback((): string | null => {
     if (typeof window === "undefined") return null;
-    const saved = sessionStorage.getItem("kc_intended_path");
+    const saved = sessionStorage.getItem(INTENDED_PATH_KEY);
     if (saved) {
-      sessionStorage.removeItem("kc_intended_path");
+      sessionStorage.removeItem(INTENDED_PATH_KEY);
       return saved;
     }
     return null;
