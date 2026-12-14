@@ -117,10 +117,15 @@ class _SystemStatusDialogState extends State<SystemStatusDialog> {
 
     final title = isMr
         ? 'सिस्टम नेटवर्क व सिंक स्थिती'
-        : (isHi ? 'सिस्टम नेटवर्क एवं सिंक स्थिति' : 'System Connectivity Status');
+        : (isHi
+            ? 'सिस्टम नेटवर्क एवं सिंक स्थिति'
+            : 'System Connectivity Status');
 
-    final onlineColor = _currentOnline ? AppTheme.greenGoEarn : AppTheme.yellowPending;
-    final onlineBg = _currentOnline ? AppTheme.greenGoEarnLight : AppTheme.yellowPendingLight;
+    final onlineColor =
+        _currentOnline ? AppTheme.greenGoEarn : AppTheme.yellowPending;
+    final onlineBg = _currentOnline
+        ? AppTheme.greenGoEarnLight
+        : AppTheme.yellowPendingLight;
 
     return Container(
       decoration: const BoxDecoration(
@@ -157,7 +162,9 @@ class _SystemStatusDialogState extends State<SystemStatusDialog> {
                     shape: BoxShape.circle,
                   ),
                   child: Icon(
-                    _currentOnline ? Icons.cloud_done_rounded : Icons.cloud_off_rounded,
+                    _currentOnline
+                        ? Icons.cloud_done_rounded
+                        : Icons.cloud_off_rounded,
                     color: onlineColor,
                     size: 28,
                   ),
@@ -174,7 +181,8 @@ class _SystemStatusDialogState extends State<SystemStatusDialog> {
                   ),
                 ),
                 IconButton(
-                  icon: const Icon(Icons.volume_up_rounded, color: AppTheme.greenGoEarn, size: 28),
+                  icon: const Icon(Icons.volume_up_rounded,
+                      color: AppTheme.greenGoEarn, size: 28),
                   tooltip: 'स्थिती ऐका',
                   onPressed: _speakCurrentStatus,
                 ),
@@ -189,7 +197,8 @@ class _SystemStatusDialogState extends State<SystemStatusDialog> {
               decoration: BoxDecoration(
                 color: onlineBg,
                 borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: onlineColor.withValues(alpha: 0.6), width: 2),
+                border: Border.all(
+                    color: onlineColor.withValues(alpha: 0.6), width: 2),
               ),
               child: Row(
                 children: [
@@ -235,10 +244,10 @@ class _SystemStatusDialogState extends State<SystemStatusDialog> {
                         Text(
                           _currentOnline
                               ? (isMr
-                                  ? 'डेटा रिअल-टाइम सरकारी JNARDDC सर्व्हरवर सुरक्षित होतो.'
+                                  ? 'डेटा रिअल-टाइम सरकारी EPR सर्व्हरवर सुरक्षित होतो.'
                                   : (isHi
-                                      ? 'डेटा रियल-टाइम सरकारी JNARDDC सर्वर पर सुरक्षित है।'
-                                      : 'Data is synced in real-time with JNARDDC EPR servers.'))
+                                      ? 'डेटा रियल-टाइम सरकारी EPR सर्वर पर सुरक्षित है।'
+                                      : 'Data is synced in real-time with Government EPR servers.'))
                               : (isMr
                                   ? 'इंटरनेट नसतानाही सर्व व्यवहार फोनच्या SQLite मेमरीमध्ये सुरक्षित राहतात.'
                                   : (isHi
@@ -262,10 +271,16 @@ class _SystemStatusDialogState extends State<SystemStatusDialog> {
             // Diagnostic Checklist
             _buildCheckItem(
               icon: Icons.wifi_rounded,
-              title: isMr ? 'इंटरनेट नेटवर्क' : (isHi ? 'इंटरनेट नेटवर्क' : 'Internet Network'),
+              title: isMr
+                  ? 'इंटरनेट नेटवर्क'
+                  : (isHi ? 'इंटरनेट नेटवर्क' : 'Internet Network'),
               status: _currentOnline
-                  ? (isMr ? 'जोडलेले (Connected)' : (isHi ? 'कनेक्टेड' : 'Connected'))
-                  : (isMr ? 'उपलब्ध नाही (No Net)' : (isHi ? 'अनुपलब्ध' : 'Disconnected')),
+                  ? (isMr
+                      ? 'जोडलेले (Connected)'
+                      : (isHi ? 'कनेक्टेड' : 'Connected'))
+                  : (isMr
+                      ? 'उपलब्ध नाही (No Net)'
+                      : (isHi ? 'अनुपलब्ध' : 'Disconnected')),
               isSuccess: _currentOnline,
             ),
             const SizedBox(height: 8),
@@ -274,17 +289,21 @@ class _SystemStatusDialogState extends State<SystemStatusDialog> {
               title: isMr
                   ? 'स्थानिक Drift SQLite'
                   : (isHi ? 'स्थानीय SQLite डेटाबेस' : 'Drift SQLite DB'),
-              status: isMr ? 'सक्रिय व सुरक्षित (100% Offline)' : 'सक्रिय (Active & Encrypted)',
+              status: isMr
+                  ? 'सक्रिय व सुरक्षित (100% Offline)'
+                  : 'सक्रिय (Active & Encrypted)',
               isSuccess: true,
             ),
             const SizedBox(height: 8),
             _buildCheckItem(
               icon: Icons.cloud_sync_rounded,
               title: isMr
-                  ? 'JNARDDC क्लाउड सिंक'
-                  : (isHi ? 'JNARDDC क्लाउड सिंक' : 'JNARDDC Cloud Sync'),
+                  ? 'EPR क्लाउड सिंक'
+                  : (isHi ? 'EPR क्लाउड सिंक' : 'EPR Cloud Sync'),
               status: _currentPending == 0
-                  ? (isMr ? 'सर्व डेटा सिंक झाला आहे (० प्रलंबित)' : 'सब सिंक है (0 Pending)')
+                  ? (isMr
+                      ? 'सर्व डेटा सिंक झाला आहे (० प्रलंबित)'
+                      : 'सब सिंक है (0 Pending)')
                   : (isMr
                       ? '$_currentPending व्यवहार सिंक होणे बाकी'
                       : '$_currentPending लेन-देन बाकी'),
@@ -301,14 +320,16 @@ class _SystemStatusDialogState extends State<SystemStatusDialog> {
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppTheme.greenGoEarn,
                   foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16)),
                 ),
                 onPressed: _isChecking ? null : _handleRefresh,
                 icon: _isChecking
                     ? const SizedBox(
                         width: 20,
                         height: 20,
-                        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                        child: CircularProgressIndicator(
+                            strokeWidth: 2, color: Colors.white),
                       )
                     : const Icon(Icons.sync_rounded, size: 22),
                 label: Text(
@@ -316,8 +337,11 @@ class _SystemStatusDialogState extends State<SystemStatusDialog> {
                       ? (isMr ? 'तपासत आहे...' : 'जांच हो रही है...')
                       : (isMr
                           ? 'कनेक्शन तपासा व सिंक करा'
-                          : (isHi ? 'कनेक्शन जांचें व सिंक करें' : 'Check & Sync Now')),
-                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900),
+                          : (isHi
+                              ? 'कनेक्शन जांचें व सिंक करें'
+                              : 'Check & Sync Now')),
+                  style: const TextStyle(
+                      fontSize: 16, fontWeight: FontWeight.w900),
                 ),
               ),
             ),
@@ -326,14 +350,18 @@ class _SystemStatusDialogState extends State<SystemStatusDialog> {
               height: 48,
               child: OutlinedButton(
                 style: OutlinedButton.styleFrom(
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14)),
                   side: const BorderSide(color: AppTheme.borderColor),
                 ),
                 onPressed: () => Navigator.pop(context),
                 child: Text(
-                  isMr ? 'समजले (बंद करा)' : (isHi ? 'समझ गया (बंद करें)' : 'Close'),
+                  isMr
+                      ? 'समजले (बंद करा)'
+                      : (isHi ? 'समझ गया (बंद करें)' : 'Close'),
                   style: const TextStyle(
-                      fontWeight: FontWeight.bold, color: AppTheme.textHighContrast),
+                      fontWeight: FontWeight.bold,
+                      color: AppTheme.textHighContrast),
                 ),
               ),
             ),
@@ -358,7 +386,9 @@ class _SystemStatusDialogState extends State<SystemStatusDialog> {
       ),
       child: Row(
         children: [
-          Icon(icon, size: 22, color: isSuccess ? AppTheme.greenGoEarn : AppTheme.yellowPending),
+          Icon(icon,
+              size: 22,
+              color: isSuccess ? AppTheme.greenGoEarn : AppTheme.yellowPending),
           const SizedBox(width: 12),
           Expanded(
             child: Text(
@@ -369,7 +399,8 @@ class _SystemStatusDialogState extends State<SystemStatusDialog> {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
             decoration: BoxDecoration(
-              color: isSuccess ? const Color(0xFFDCFCE7) : const Color(0xFFFEF3C7),
+              color:
+                  isSuccess ? const Color(0xFFDCFCE7) : const Color(0xFFFEF3C7),
               borderRadius: BorderRadius.circular(8),
             ),
             child: Text(
@@ -377,7 +408,9 @@ class _SystemStatusDialogState extends State<SystemStatusDialog> {
               style: TextStyle(
                 fontSize: 11,
                 fontWeight: FontWeight.w900,
-                color: isSuccess ? const Color(0xFF16A34A) : const Color(0xFFD97706),
+                color: isSuccess
+                    ? const Color(0xFF16A34A)
+                    : const Color(0xFFD97706),
               ),
             ),
           ),

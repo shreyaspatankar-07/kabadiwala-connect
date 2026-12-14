@@ -221,7 +221,7 @@ export default function TrackPickupPage() {
       </main>
 
       <footer className="border-t border-slate-800 py-4 px-4 text-center text-xs text-slate-500">
-        Kabadiwala Connect — JNARDDC
+        Kabadiwala Connect — CPCB EPR
       </footer>
     </div>
   );

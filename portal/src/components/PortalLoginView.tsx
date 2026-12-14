@@ -269,10 +269,10 @@ export function PortalLoginView({
                     type="button"
                     data-testid="btn-demo-admin"
                     onClick={async () => {
-                      setEmail("admin@jnarddc.gov.in");
+                      setEmail("admin@kabadiwala.in");
                       setPassword("admin123");
                       clearSessionExpiredMessage();
-                      await login("admin@jnarddc.gov.in", "admin");
+                      await login("admin@kabadiwala.in", "admin");
                       navigateAfterLogin("admin", explicitNext);
                     }}
                     className="px-2.5 py-1 bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-bold rounded-lg transition shadow"
@@ -316,7 +316,7 @@ export function PortalLoginView({
               <div className="p-3 bg-amber-950/40 border border-amber-500/30 rounded-xl text-xs text-slate-300">
                 <div className="font-bold text-amber-400">Hardcoded Demo Credentials:</div>
                 <div className="font-mono mt-0.5 text-white">
-                  Email: <span className="text-amber-300 font-bold">admin@jnarddc.gov.in</span> | Password:{" "}
+                  Email: <span className="text-amber-300 font-bold">admin@kabadiwala.in</span> | Password:{" "}
                   <span className="text-amber-300 font-bold">admin123</span>
                 </div>
               </div>

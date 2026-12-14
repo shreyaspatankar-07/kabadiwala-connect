@@ -54,7 +54,7 @@ const defaultRecyclerUser: UserSession = {
 const defaultAdminUser: UserSession = {
   id: "ADM-01",
   email: "admin@kabadiwalaconnect.xyz",
-  name: "EPR Compliance Admin Officer",
+  name: "CPCB EPR Compliance Officer",
   role: "admin",
   isVerified: true,
 };
@@ -114,7 +114,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const cleanEmail = email.trim().toLowerCase();
 
     let effectiveRole: UserRole = role;
-    if (cleanEmail.includes("admin") || cleanEmail === "admin@jnarddc.gov.in") {
+    if (cleanEmail.includes("admin") || cleanEmail === "admin@kabadiwala.in") {
       effectiveRole = "admin";
     } else if (cleanEmail.includes("citizen") || cleanEmail.includes("public")) {
       effectiveRole = "public";
@@ -144,7 +144,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     let newUser: UserSession;
     if (effectiveRole === "admin") {
-      newUser = { ...defaultAdminUser, email: cleanEmail || "admin@jnarddc.gov.in", token, ...customUser };
+      newUser = { ...defaultAdminUser, email: cleanEmail || "admin@kabadiwala.in", token, ...customUser };
     } else if (effectiveRole === "public") {
       newUser = { ...defaultPublicUser, email: cleanEmail || "citizen@mumbai.gov.in", token, ...customUser };
     } else {

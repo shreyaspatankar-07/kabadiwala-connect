@@ -23,7 +23,7 @@ export function AdminAnomalyReviewView() {
     setAnomalies((prev) =>
       prev.map((a) => (a.id === id ? { ...a, status: "escalated" } : a))
     );
-    setActionMsg(`Anomaly ${id} escalated for formal CPCB/JNARDDC field audit.`);
+    setActionMsg(`Anomaly ${id} escalated for formal CPCB/SPCB field audit.`);
     setTimeout(() => setActionMsg(null), 4000);
   };
 

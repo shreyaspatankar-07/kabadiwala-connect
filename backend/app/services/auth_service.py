@@ -151,6 +151,14 @@ class AuthService:
             "name": "JNARDDC Government Admin Compliance",
             "recycler_id": None,
         },
+        # Alias used by the portal's 1-Click Admin Demo (portal/src/context/AuthContext.tsx).
+        # Kept alongside the legacy address so both obtain a valid backend JWT.
+        "admin@kabadiwala.in": {
+            "password": "admin123",
+            "role": UserRole.ADMIN,
+            "name": "CPCB EPR Compliance Officer",
+            "recycler_id": None,
+        },
         "citizen@mumbai.gov.in": {
             "password": "citizen123",
             "role": UserRole.PUBLIC,

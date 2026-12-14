@@ -1050,7 +1050,7 @@ export function PublicDashboardView({
                 Live E-Waste Benchmark Rate Card
               </h2>
               <p className="text-xs text-slate-400 mt-1">
-                Live baseline rates regulated under CPCB & JNARDDC guidelines — automatically synced when updated by recyclers or admins.
+                Live baseline rates regulated under CPCB EPR guidelines — automatically synced when updated by recyclers or admins.
               </p>
             </div>
             <button

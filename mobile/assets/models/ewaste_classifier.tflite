@@ -4,4 +4,4 @@ Classes: [CRT, LCD, PCB, Cables, Batteries, Motors_Magnets, Mixed_Plastics]
 Quantization: INT8 post-training quantization
 Architecture: MobileNetV3-Small (width multiplier 0.75)
 Target: Edge inference on Android 8.0+ / 2GB RAM
-Author: Kabadiwala Connect ML Team / JNARDDC
+Author: Kabadiwala Connect ML Team /

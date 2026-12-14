@@ -55,7 +55,7 @@ export function AdminAnalyticsView() {
         <div>
           <h1 className="text-2xl font-extrabold text-white">{t.navAnalytics}</h1>
           <p className="text-xs text-slate-400 mt-1">
-            JNARDDC & CPCB Mass Balance, Formal Channel Divergence, and Quality Governance
+            EPR Compliance & CPCB Mass Balance, Formal Channel Divergence, and Quality Governance
           </p>
         </div>
 

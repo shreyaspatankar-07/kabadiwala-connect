@@ -27,7 +27,6 @@ class RecyclerRepository {
         (r) =>
             r.id.startsWith('REC-SYNTH') ||
             r.id.startsWith('REC-ECO') ||
-            r.name.contains('JNARDDC') ||
             r.name.contains('Maharashtra Green') ||
             r.name.contains('Eco-Aggregators'),
       );
@@ -98,7 +97,9 @@ class RecyclerRepository {
       // Return top candidates with direct rates if strict distance was too narrow
       return candidates.take(3).map((c) {
         final rate = c.offeredRates[lot.category] ??
-            (c.offeredRates.values.isNotEmpty ? c.offeredRates.values.first : 150.0);
+            (c.offeredRates.values.isNotEmpty
+                ? c.offeredRates.values.first
+                : 150.0);
         final dist = OfflineMatchingEngine.haversineDistanceKm(
             lot.collectionLat, lot.collectionLng, c.latitude, c.longitude);
         return RankedRecyclerResult(
@@ -118,7 +119,8 @@ class RecyclerRepository {
           distanceKm: dist,
           offeredRate: rate,
           pickupAvailable: c.pickupAvailable,
-          estimatedPickupTime: c.pickupAvailable ? 'Same-day pickup' : 'Drop-off only',
+          estimatedPickupTime:
+              c.pickupAvailable ? 'Same-day pickup' : 'Drop-off only',
           rating: c.rating,
           authorizationNumber: c.authorizationNumber,
         );
@@ -246,19 +248,22 @@ class RecyclerRepository {
             name: item['name']?.toString() ?? 'Authorized Recycler',
             latitude: (item['latitude'] as num?)?.toDouble() ?? 0.0,
             longitude: (item['longitude'] as num?)?.toDouble() ?? 0.0,
-            materialsAccepted: (item['materials_accepted'] as List<dynamic>? ?? [])
-                .map((e) => e.toString())
-                .toList(),
-            authorizationNumber:
-                item['authorization_number']?.toString() ?? item['id'].toString(),
-            authorizationStatus: item['authorization_status']?.toString() ?? 'verified',
-            authorizationValidTill:
-                DateTime.tryParse(item['authorization_valid_till']?.toString() ?? '') ??
-                    DateTime.now().add(const Duration(days: 365)),
+            materialsAccepted:
+                (item['materials_accepted'] as List<dynamic>? ?? [])
+                    .map((e) => e.toString())
+                    .toList(),
+            authorizationNumber: item['authorization_number']?.toString() ??
+                item['id'].toString(),
+            authorizationStatus:
+                item['authorization_status']?.toString() ?? 'verified',
+            authorizationValidTill: DateTime.tryParse(
+                    item['authorization_valid_till']?.toString() ?? '') ??
+                DateTime.now().add(const Duration(days: 365)),
             phone: item['phone']?.toString() ?? '',
             offeredRates: rates,
             pickupAvailable: item['pickup_available'] == true,
-            pickupRadiusKm: (item['pickup_radius_km'] as num?)?.toDouble() ?? 35.0,
+            pickupRadiusKm:
+                (item['pickup_radius_km'] as num?)?.toDouble() ?? 35.0,
             serviceArea: (item['service_area'] is Map)
                 ? Map<String, dynamic>.from(item['service_area'] as Map)
                 : const <String, dynamic>{},

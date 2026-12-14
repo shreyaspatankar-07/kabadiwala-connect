@@ -67,10 +67,10 @@ class SyncStatusBadge extends StatelessWidget {
                     ? '$pendingCount लेन-देन सिंक हो रहे हैं...'
                     : 'Syncing $pendingCount records...'))
             : (isMr
-                ? 'ऑनलाइन - सरकारी JNARDDC सर्व्हरशी जोडले आहे'
+                ? 'ऑनलाइन - सरकारी EPR सर्व्हरशी जोडले आहे'
                 : (isHi
-                    ? 'ऑनलाइन - सरकारी JNARDDC सर्वर से कनेक्टेड'
-                    : 'Online - Connected to JNARDDC Server')));
+                    ? 'ऑनलाइन - सरकारी EPR सर्वर से कनेक्टेड'
+                    : 'Online - Connected to Government EPR Server')));
 
     return Semantics(
       button: true,
@@ -86,7 +86,8 @@ class SyncStatusBadge extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: badgeColor.withValues(alpha: 0.5), width: 1.5),
+              border: Border.all(
+                  color: badgeColor.withValues(alpha: 0.5), width: 1.5),
             ),
             child: Row(
               children: [
@@ -96,7 +97,9 @@ class SyncStatusBadge extends StatelessWidget {
                   height: 10,
                   margin: const EdgeInsets.only(right: 8),
                   decoration: BoxDecoration(
-                    color: isOnline ? AppTheme.greenGoEarn : AppTheme.yellowPending,
+                    color: isOnline
+                        ? AppTheme.greenGoEarn
+                        : AppTheme.yellowPending,
                     shape: BoxShape.circle,
                   ),
                 ),
@@ -116,7 +119,8 @@ class SyncStatusBadge extends StatelessWidget {
                 ),
                 const SizedBox(width: 6),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                   decoration: BoxDecoration(
                     color: badgeColor.withValues(alpha: 0.15),
                     borderRadius: BorderRadius.circular(8),
@@ -133,7 +137,8 @@ class SyncStatusBadge extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(width: 2),
-                      Icon(Icons.chevron_right_rounded, size: 16, color: badgeColor),
+                      Icon(Icons.chevron_right_rounded,
+                          size: 16, color: badgeColor),
                     ],
                   ),
                 ),

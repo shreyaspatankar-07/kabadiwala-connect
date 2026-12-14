@@ -38,7 +38,8 @@ class PdfStatementGenerator {
     } catch (_) {
       outputDir = targetDirectory ?? await getApplicationDocumentsDirectory();
     }
-    final file = File('${outputDir.path}/earnings_statement_$statementRefNo.pdf');
+    final file =
+        File('${outputDir.path}/earnings_statement_$statementRefNo.pdf');
     await file.writeAsBytes(pdfBytes, flush: true);
     return file;
   }
@@ -55,7 +56,8 @@ class PdfStatementGenerator {
     required String locale,
   }) {
     // Escape parenthesis and backslashes for PDF string literals
-    String esc(String s) => s.replaceAll(r'\', r'\\').replaceAll('(', r'\(').replaceAll(')', r'\)');
+    String esc(String s) =>
+        s.replaceAll(r'\', r'\\').replaceAll('(', r'\(').replaceAll(')', r'\)');
 
     // Header stream commands
     final streamBuf = StringBuffer();
@@ -69,7 +71,8 @@ class PdfStatementGenerator {
     streamBuf.writeln('BT');
     streamBuf.writeln('/F2 16 Tf');
     streamBuf.writeln('45 795 Td');
-    streamBuf.writeln('(${esc("KABADIWALA CONNECT - JNARDDC EPR EARNINGS STATEMENT")}) Tj');
+    streamBuf
+        .writeln('(${esc("KABADIWALA CONNECT - EPR EARNINGS STATEMENT")}) Tj');
     streamBuf.writeln('/F1 10 Tf');
     streamBuf.writeln('0 -18 Td');
     streamBuf.writeln(
@@ -92,12 +95,14 @@ class PdfStatementGenerator {
     streamBuf.writeln('(${esc("Statement Ref: $statementRefNo")}) Tj');
     streamBuf.writeln('/F1 10 Tf');
     streamBuf.writeln('-260 -20 Td');
-    streamBuf.writeln('(${esc("Period: ${_fmtDate(fromDate)} to ${_fmtDate(toDate)}")}) Tj');
+    streamBuf.writeln(
+        '(${esc("Period: ${_fmtDate(fromDate)} to ${_fmtDate(toDate)}")}) Tj');
     streamBuf.writeln('260 0 Td');
     streamBuf.writeln('(${esc("Issued: ${_fmtDate(DateTime.now())}")}) Tj');
     streamBuf.writeln('/F1 9 Tf');
     streamBuf.writeln('-260 -18 Td');
-    streamBuf.writeln('(${esc("Total E-Waste Transactions: ${items.length}")}) Tj');
+    streamBuf
+        .writeln('(${esc("Total E-Waste Transactions: ${items.length}")}) Tj');
     streamBuf.writeln('ET');
 
     // Financial Summary Cards
@@ -179,7 +184,8 @@ class PdfStatementGenerator {
       streamBuf.writeln('70 0 Td');
       streamBuf.writeln('(${esc(item.category)}) Tj');
       streamBuf.writeln('90 0 Td');
-      streamBuf.writeln('(${esc("${item.weightKg.toStringAsFixed(1)} kg")}) Tj');
+      streamBuf
+          .writeln('(${esc("${item.weightKg.toStringAsFixed(1)} kg")}) Tj');
       streamBuf.writeln('80 0 Td');
       final recName = item.recyclerName.length > 25
           ? '${item.recyclerName.substring(0, 22)}...'
@@ -200,7 +206,7 @@ class PdfStatementGenerator {
     streamBuf.writeln('/F1 8 Tf');
     streamBuf.writeln('30 40 Td');
     streamBuf.writeln(
-        '(${esc("Digitally generated via Kabadiwala Connect offline ledger. Tamper-evident hash chained under Ministry of Mines / JNARDDC.")}) Tj');
+        '(${esc("Digitally generated via Kabadiwala Connect offline ledger. Tamper-evident hash chained under Ministry of Mines / CPCB.")}) Tj');
     streamBuf.writeln('ET');
 
     final streamString = streamBuf.toString();
@@ -238,11 +244,13 @@ class PdfStatementGenerator {
 
     // Object 5: Helvetica Font
     offsets.add(pdfOutput.length);
-    append('5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n');
+    append(
+        '5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n');
 
     // Object 6: Helvetica-Bold Font
     offsets.add(pdfOutput.length);
-    append('6 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>\nendobj\n');
+    append(
+        '6 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>\nendobj\n');
 
     // XREF Table
     final startXref = pdfOutput.length;
@@ -252,7 +260,8 @@ class PdfStatementGenerator {
     }
 
     // Trailer
-    append('trailer\n<< /Size 7 /Root 1 0 R >>\nstartxref\n$startXref\n%%EOF\n');
+    append(
+        'trailer\n<< /Size 7 /Root 1 0 R >>\nstartxref\n$startXref\n%%EOF\n');
 
     return pdfOutput;
   }
