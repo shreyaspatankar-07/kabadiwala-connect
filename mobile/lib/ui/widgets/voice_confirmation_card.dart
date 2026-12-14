@@ -16,9 +16,6 @@ class VoiceConfirmationCard extends StatelessWidget {
     required this.onSpeakAgain,
     required this.onReplayAudio,
     this.clarificationPrompt,
-    this.edgeAiConflictCategory,
-    this.voiceConflictCategory,
-    this.onSelectConflictCategory,
   });
 
   final String locale;
@@ -31,30 +28,18 @@ class VoiceConfirmationCard extends StatelessWidget {
   final VoidCallback onSpeakAgain;
   final VoidCallback onReplayAudio;
   final String? clarificationPrompt;
-  final String? edgeAiConflictCategory;
-  final String? voiceConflictCategory;
-  final ValueChanged<String>? onSelectConflictCategory;
 
   @override
   Widget build(BuildContext context) {
     final isHi = locale == 'hi';
     final isEn = locale == 'en';
 
-    final title = isHi
-        ? 'जानकारी जांचें'
-        : (isEn ? 'Verify Details' : 'माहिती तपासा');
-    final heardLabel = isHi
-        ? 'सुना गया: '
-        : (isEn ? 'Heard: ' : 'ऐकलेले: ');
+    final title =
+        isHi ? 'जानकारी जांचें' : (isEn ? 'Verify Details' : 'माहिती तपासा');
+    final heardLabel = isHi ? 'सुना गया: ' : (isEn ? 'Heard: ' : 'ऐकलेले: ');
     final badgeText = isConfirmed
         ? (isHi ? 'पुष्ट किया गया ✓' : (isEn ? 'Confirmed ✓' : 'पक्के झाले ✓'))
-        : (isHi
-            ? 'पुष्टि बाकी'
-            : (isEn ? 'Needs Check' : 'तपासणी बाकी'));
-
-    final hasConflict = edgeAiConflictCategory != null &&
-        voiceConflictCategory != null &&
-        edgeAiConflictCategory != voiceConflictCategory;
+        : (isHi ? 'पुष्टि बाकी' : (isEn ? 'Needs Check' : 'तपासणी बाकी'));
 
     return Container(
       key: const Key('voice_confirmation_card'),
@@ -101,7 +86,8 @@ class VoiceConfirmationCard extends StatelessWidget {
               ),
               Container(
                 key: const Key('voice_confirmation_status_badge'),
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                 decoration: BoxDecoration(
                   color: isConfirmed
                       ? AppTheme.greenGoEarnLight
@@ -176,76 +162,8 @@ class VoiceConfirmationCard extends StatelessWidget {
               ),
             ],
           ),
-          if (hasConflict && onSelectConflictCategory != null) ...[
-            const SizedBox(height: 12),
-            Container(
-              key: const Key('voice_edge_conflict_box'),
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: const Color(0xFFFFFBEB),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: const Color(0xFFF59E0B), width: 1.5),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    isHi
-                        ? 'फोटो और आवाज़ में अंतर है — सही प्रकार चुनें:'
-                        : (isEn
-                            ? 'Photo & voice suggest different categories — tap to choose:'
-                            : 'फोटो आणि आवाजात फरक आहे — योग्य प्रकार निवडा:'),
-                    style: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w800,
-                      color: Color(0xFF92400E),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          key: Key('btn_conflict_edge_$edgeAiConflictCategory'),
-                          onPressed: () =>
-                              onSelectConflictCategory!(edgeAiConflictCategory!),
-                          icon: const Icon(Icons.photo_camera_rounded, size: 18),
-                          label: Text(
-                            VoiceLocalization.localizedCategoryName(
-                              edgeAiConflictCategory!,
-                              locale,
-                            ),
-                            style: const TextStyle(fontWeight: FontWeight.bold),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: ElevatedButton.icon(
-                          key: Key('btn_conflict_voice_$voiceConflictCategory'),
-                          onPressed: () =>
-                              onSelectConflictCategory!(voiceConflictCategory!),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xFF0284C7),
-                            foregroundColor: Colors.white,
-                          ),
-                          icon: const Icon(Icons.mic_rounded, size: 18),
-                          label: Text(
-                            VoiceLocalization.localizedCategoryName(
-                              voiceConflictCategory!,
-                              locale,
-                            ),
-                            style: const TextStyle(fontWeight: FontWeight.bold),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ],
-          if (clarificationPrompt != null && clarificationPrompt!.isNotEmpty) ...[
+          if (clarificationPrompt != null &&
+              clarificationPrompt!.isNotEmpty) ...[
             const SizedBox(height: 10),
             Container(
               padding: const EdgeInsets.all(10),
@@ -363,7 +281,8 @@ class _MetricTile extends StatelessWidget {
               Icon(
                 icon,
                 size: 14,
-                color: highlight ? AppTheme.greenGoEarn : const Color(0xFF64748B),
+                color:
+                    highlight ? AppTheme.greenGoEarn : const Color(0xFF64748B),
               ),
               const SizedBox(width: 4),
               Expanded(

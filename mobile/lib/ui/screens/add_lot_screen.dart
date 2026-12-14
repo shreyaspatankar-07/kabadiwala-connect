@@ -136,11 +136,21 @@ class _AddLotScreenState extends State<AddLotScreen> {
   int _weightRevision = 0;
   int _voiceRequestGeneration = 0;
   int _edgeAiRequestGeneration = 0;
-  String? _edgeAiSuggestedCategory;
-  String? _voiceSuggestedCategory;
   VoiceIntakePhase _voicePhase = VoiceIntakePhase.idle;
   VoiceLotParseResult? _voiceResult;
   bool _voiceConfirmed = false;
+  // Voice strictly overrides Edge AI: once Voice or a manual tap has chosen a
+  // category, Edge AI may no longer pre-fill, overwrite or re-flag it.
+  bool _categoryChosenByUser = false;
+  // The form seeds a placeholder weight (e.g. "5"), so a positive weight alone
+  // does not prove the user captured one. Only an explicit entry counts.
+  bool _weightChosenByUser = false;
+  // Merged clarification state for the current voice response.
+  String? _voiceClarificationPrompt;
+  bool _voiceFieldsComplete = false;
+  // TTS is spoken at most once per distinct voice response.
+  int _voiceResponseSeq = 0;
+  int _lastSpokenVoiceResponseId = 0;
   String? _voiceBannerMessage;
   bool _voiceBannerPermanentDenial = false;
 
@@ -158,7 +168,9 @@ class _AddLotScreenState extends State<AddLotScreen> {
     }
     if (widget.initialWeightKg != null && widget.initialWeightKg! > 0) {
       _weightInputString = widget.initialWeightKg!.toStringAsFixed(
-          widget.initialWeightKg!.truncateToDouble() == widget.initialWeightKg! ? 0 : 1);
+          widget.initialWeightKg!.truncateToDouble() == widget.initialWeightKg!
+              ? 0
+              : 1);
     }
     if (widget.initialLatitude != null &&
         widget.initialLongitude != null &&
@@ -177,7 +189,8 @@ class _AddLotScreenState extends State<AddLotScreen> {
       ...(widget.initialPhotoUrls ?? const <String>[]),
       if (widget.initialPhotoUrl != null &&
           widget.initialPhotoUrl!.isNotEmpty &&
-          !(widget.initialPhotoUrls ?? const <String>[]).contains(widget.initialPhotoUrl))
+          !(widget.initialPhotoUrls ?? const <String>[])
+              .contains(widget.initialPhotoUrl))
         widget.initialPhotoUrl!,
     ].take(4).toList();
     for (int i = 0; i < seedUrls.length; i++) {
@@ -544,8 +557,11 @@ class _AddLotScreenState extends State<AddLotScreen> {
       final predictedTop = top3.first;
       setState(() {
         _predictedCategories = top3;
-        _edgeAiSuggestedCategory = predictedTop.categoryId;
-        if (catRevAtStart == _categoryRevision && !_voiceConfirmed) {
+        // Edge AI only pre-fills when neither Voice nor a manual tap has chosen
+        // a category. It never overwrites or re-flags a user-chosen category.
+        if (!_categoryChosenByUser &&
+            catRevAtStart == _categoryRevision &&
+            !_voiceConfirmed) {
           _selectedCategory = predictedTop.categoryId;
           _updateSubcategoryForCategory(_selectedCategory);
         }
@@ -590,6 +606,7 @@ class _AddLotScreenState extends State<AddLotScreen> {
       }
       _weightRevision++;
       _voiceConfirmed = false;
+      _weightChosenByUser = true;
       _manualWeightController.text = _weightInputString;
     });
   }
@@ -822,7 +839,10 @@ class _AddLotScreenState extends State<AddLotScreen> {
           _voiceResult = null;
           _voiceConfirmed = false;
           _voiceBannerMessage = null;
-          _voiceSuggestedCategory = null;
+          _voiceClarificationPrompt = null;
+          _voiceFieldsComplete = false;
+          _categoryChosenByUser = false;
+          _weightChosenByUser = false;
           _voicePhase = VoiceIntakePhase.idle;
           _currentPhotos.clear();
           _weightInputString = '0';
@@ -1151,8 +1171,10 @@ class _AddLotScreenState extends State<AddLotScreen> {
                     setState(() {
                       _categoryRevision++;
                       _voiceConfirmed = false;
+                      _categoryChosenByUser = true;
                       _selectedCategory = pred.categoryId;
                       _updateSubcategoryForCategory(_selectedCategory);
+                      _refreshClarificationStateAfterManualEdit();
                     });
                   },
                 ),
@@ -1182,8 +1204,10 @@ class _AddLotScreenState extends State<AddLotScreen> {
                       setState(() {
                         _categoryRevision++;
                         _voiceConfirmed = false;
+                        _categoryChosenByUser = true;
                         _selectedCategory = id;
                         _updateSubcategoryForCategory(id);
+                        _refreshClarificationStateAfterManualEdit();
                       });
                     }
                   },
@@ -1605,6 +1629,7 @@ class _AddLotScreenState extends State<AddLotScreen> {
               setState(() {
                 _weightRevision++;
                 _voiceConfirmed = false;
+                _weightChosenByUser = true;
                 _weightInputString = val.trim().isEmpty ? '0' : val.trim();
               });
             },
@@ -1616,6 +1641,7 @@ class _AddLotScreenState extends State<AddLotScreen> {
               setState(() {
                 _weightRevision++;
                 _voiceConfirmed = false;
+                _weightChosenByUser = true;
                 _weightUnit = 'kg';
                 _weightInputString =
                     w.toStringAsFixed(w.truncateToDouble() == w ? 0 : 1);
@@ -1787,7 +1813,6 @@ class _AddLotScreenState extends State<AddLotScreen> {
 
   Future<void> _uploadAndParseVoiceFile(String filePath) async {
     final generation = ++_voiceRequestGeneration;
-    final catRevAtStart = _categoryRevision;
     final weightRevAtStart = _weightRevision;
 
     setState(() {
@@ -1810,7 +1835,6 @@ class _AddLotScreenState extends State<AddLotScreen> {
 
       _applyVoiceResult(
         result: result,
-        catRevAtStart: catRevAtStart,
         weightRevAtStart: weightRevAtStart,
       );
     } on VoiceApiException catch (e) {
@@ -1844,7 +1868,6 @@ class _AddLotScreenState extends State<AddLotScreen> {
 
   void _applyVoiceResult({
     required VoiceLotParseResult result,
-    required int catRevAtStart,
     required int weightRevAtStart,
   }) {
     final normalizedCat = result.normalizedCategory;
@@ -1852,25 +1875,25 @@ class _AddLotScreenState extends State<AddLotScreen> {
 
     String? spokenCategory;
     double? spokenWeight;
+    String? spokenPrompt;
+    final responseId = ++_voiceResponseSeq;
 
     setState(() {
       _voicePhase = VoiceIntakePhase.result;
       _voiceResult = result;
       _voiceConfirmed = false;
       _voiceBannerMessage = null;
-      _voiceSuggestedCategory = normalizedCat;
 
-      final hasEdgeConflict = normalizedCat != null &&
-          _edgeAiSuggestedCategory != null &&
-          _edgeAiSuggestedCategory != normalizedCat;
-
-      if (normalizedCat != null && catRevAtStart == _categoryRevision) {
-        if (!hasEdgeConflict) {
-          _selectedCategory = normalizedCat;
-          _updateSubcategoryForCategory(normalizedCat);
-          _categoryRevision++;
-          spokenCategory = normalizedCat;
-        }
+      // --- 1. Voice strictly overrides Edge AI -----------------------------
+      // A valid voice category is applied immediately and unconditionally.
+      // Any pending Edge AI suggestion is discarded so no "Edge AI vs Voice"
+      // chooser is ever shown.
+      if (normalizedCat != null) {
+        _selectedCategory = normalizedCat;
+        _updateSubcategoryForCategory(normalizedCat);
+        _categoryRevision++;
+        _categoryChosenByUser = true;
+        spokenCategory = normalizedCat;
       }
 
       if (validWeight != null && weightRevAtStart == _weightRevision) {
@@ -1880,16 +1903,133 @@ class _AddLotScreenState extends State<AddLotScreen> {
             : validWeight.toStringAsFixed(2);
         _manualWeightController.text = _weightInputString;
         _weightRevision++;
+        _weightChosenByUser = true;
         spokenWeight = validWeight;
+      }
+
+      // --- 2. Merge partial turns with the existing form state -------------
+      // Never reset a field that a previous turn already captured.
+      final effectiveCategory =
+          normalizedCat ?? (_categoryChosenByUser ? _selectedCategory : null);
+      final existingWeight =
+          _weightChosenByUser && _currentWeightKg > 0 ? _currentWeightKg : null;
+      final effectiveWeight = validWeight ?? existingWeight;
+
+      final hasCategory = effectiveCategory != null;
+      final hasWeight = effectiveWeight != null && effectiveWeight > 0;
+      final isComplete = hasCategory && hasWeight;
+
+      _voiceFieldsComplete = isComplete;
+
+      if (isComplete) {
+        // Both fields are filled -> never ask again.
+        _voiceClarificationPrompt = null;
+        _voiceResult = VoiceLotParseResult(
+          transcript: result.transcript,
+          category: effectiveCategory,
+          weightKg: effectiveWeight,
+          confidence: result.confidence,
+          status: result.status,
+          source: result.source,
+          requiresConfirmation: false,
+          clarificationPrompt: null,
+        );
+      } else {
+        // Only prompt for whichever field is genuinely still missing.
+        _voiceClarificationPrompt =
+            !hasCategory ? _missingCategoryPrompt() : _missingWeightPrompt();
+        spokenPrompt = _voiceClarificationPrompt;
       }
     });
 
-    if (spokenCategory != null || spokenWeight != null) {
-      unawaited(_speakVoiceConfirmation(
-        category: spokenCategory,
-        weightKg: spokenWeight,
-      ));
+    // --- 3. TTS at most once per response --------------------------------
+    if (_lastSpokenVoiceResponseId != responseId) {
+      _lastSpokenVoiceResponseId = responseId;
+      if (_voiceFieldsComplete) {
+        unawaited(_speakVoiceConfirmation(
+          category: spokenCategory,
+          weightKg: spokenWeight,
+        ));
+      } else {
+        final prompt = spokenPrompt;
+        if (prompt != null) {
+          unawaited(_speakClarificationQuestion(prompt));
+        }
+      }
     }
+  }
+
+  String _missingCategoryPrompt() {
+    switch (widget.locale) {
+      case 'hi':
+        return 'माल का प्रकार बताएं — जैसे पीसीबी या केबल?';
+      case 'en':
+        return 'Which material type — for example PCB or cables?';
+      default:
+        return 'मालाचा प्रकार सांगा — उदा. पीसीबी किंवा केबल?';
+    }
+  }
+
+  String _missingWeightPrompt() {
+    switch (widget.locale) {
+      case 'hi':
+        return 'वजन कितना है — किलो में बताएं?';
+      case 'en':
+        return 'How much does it weigh, in kilograms?';
+      default:
+        return 'वजन किती आहे — किलोमध्ये सांगा?';
+    }
+  }
+
+  /// Re-evaluates the clarification prompt after a manual edit so a prompt is
+  /// cleared as soon as the user fills the field it was asking for.
+  void _refreshClarificationStateAfterManualEdit() {
+    if (_voiceResult == null) return;
+    final hasCategory = _categoryChosenByUser;
+    final hasWeight = _weightChosenByUser && _currentWeightKg > 0;
+    if (hasCategory && hasWeight) {
+      _voiceClarificationPrompt = null;
+      _voiceFieldsComplete = true;
+    }
+  }
+
+  Future<void> _speakClarificationQuestion(String prompt) async {
+    try {
+      await widget.audioService.speakCustomText(
+        prompt,
+        localeOverride: widget.locale,
+      );
+    } catch (_) {
+      // Never block lot intake if TTS or language pack fails
+    }
+  }
+
+  /// Finalizes the current voice entry: stops TTS, marks the entry confirmed
+  /// and drops every clarification prompt so the card goes quiet for good.
+  Future<void> _confirmVoiceResult() async {
+    try {
+      await widget.audioService.stop();
+    } catch (_) {}
+    if (!mounted) return;
+    setState(() {
+      _voiceConfirmed = true;
+      _voiceClarificationPrompt = null;
+      _voiceFieldsComplete = true;
+      final current = _voiceResult;
+      if (current != null) {
+        _voiceResult = VoiceLotParseResult(
+          transcript: current.transcript,
+          category: current.category,
+          weightKg: current.weightKg,
+          confidence: current.confidence,
+          status: current.status,
+          source: current.source,
+          requiresConfirmation: false,
+          clarificationPrompt: null,
+        );
+      }
+    });
+    unawaited(HapticService.selectionClick());
   }
 
   Future<void> _speakVoiceConfirmation({
@@ -2063,7 +2203,8 @@ class _AddLotScreenState extends State<AddLotScreen> {
                   if (_voiceBannerPermanentDenial)
                     TextButton(
                       onPressed: () {
-                        unawaited(_voicePermissionGateway.openAppSettingsPage());
+                        unawaited(
+                            _voicePermissionGateway.openAppSettingsPage());
                       },
                       child: Text(
                         locale == 'en' ? 'Open Settings' : 'सेटिंग्ज उघडा',
@@ -2096,7 +2237,9 @@ class _AddLotScreenState extends State<AddLotScreen> {
                     child: Text(
                       locale == 'en'
                           ? 'Retry'
-                          : (locale == 'hi' ? 'पुनः प्रयास' : 'पुन्हा प्रयत्न करा'),
+                          : (locale == 'hi'
+                              ? 'पुनः प्रयास'
+                              : 'पुन्हा प्रयत्न करा'),
                       style: const TextStyle(fontWeight: FontWeight.bold),
                     ),
                   ),
@@ -2109,44 +2252,32 @@ class _AddLotScreenState extends State<AddLotScreen> {
     }
 
     if (_voiceResult != null) {
-      final hasConflict = _edgeAiSuggestedCategory != null &&
-          _voiceSuggestedCategory != null &&
-          _edgeAiSuggestedCategory != _voiceSuggestedCategory;
+      // A finalized entry collapses into a quiet, non-blocking confirmed chip
+      // so it never asks "is it correct?" again.
+      if (_voiceConfirmed) {
+        return Padding(
+          padding: const EdgeInsets.only(top: 12),
+          child: _buildVoiceConfirmedChip(locale),
+        );
+      }
 
       return Padding(
         padding: const EdgeInsets.only(top: 12),
         child: VoiceConfirmationCard(
           locale: locale,
           transcript: _voiceResult!.transcript,
-          displayCategory: _voiceResult!.normalizedCategory != null || !hasConflict
-              ? _selectedCategory
-              : null,
+          displayCategory: _categoryChosenByUser ? _selectedCategory : null,
           displayWeightKg: _currentWeightKg > 0 ? _currentWeightKg : null,
           estimatedPayoutInr: _currentEstimatedValue,
-          isConfirmed: _voiceConfirmed,
-          clarificationPrompt: _voiceResult!.clarificationPrompt,
-          edgeAiConflictCategory: hasConflict ? _edgeAiSuggestedCategory : null,
-          voiceConflictCategory: hasConflict ? _voiceSuggestedCategory : null,
-          onSelectConflictCategory: (chosen) {
-            setState(() {
-              _categoryRevision++;
-              _selectedCategory = chosen;
-              _updateSubcategoryForCategory(chosen);
-              _edgeAiSuggestedCategory = chosen;
-              _voiceSuggestedCategory = chosen;
-              _voiceConfirmed = false;
-            });
-          },
+          isConfirmed: false,
+          clarificationPrompt: _voiceClarificationPrompt,
           onConfirm: () {
-            setState(() {
-              _voiceConfirmed = true;
-            });
-            HapticService.selectionClick();
+            unawaited(_confirmVoiceResult());
           },
           onSpeakAgain: _handleVoiceIntakeTap,
           onReplayAudio: () {
             unawaited(_speakVoiceConfirmation(
-              category: _selectedCategory,
+              category: _categoryChosenByUser ? _selectedCategory : null,
               weightKg: _currentWeightKg > 0 ? _currentWeightKg : null,
             ));
           },
@@ -2155,5 +2286,51 @@ class _AddLotScreenState extends State<AddLotScreen> {
     }
 
     return const SizedBox.shrink();
+  }
+
+  Widget _buildVoiceConfirmedChip(String locale) {
+    final isHi = locale == 'hi';
+    final isEn = locale == 'en';
+    final summary = <String>[
+      if (_categoryChosenByUser)
+        VoiceLocalization.localizedCategoryName(_selectedCategory, locale),
+      if (_currentWeightKg > 0)
+        '${_currentWeightKg.truncateToDouble() == _currentWeightKg ? _currentWeightKg.toStringAsFixed(0) : _currentWeightKg.toStringAsFixed(2)} kg',
+    ].join(', ');
+
+    return Container(
+      key: const Key('voice_confirmed_chip'),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: AppTheme.greenGoEarnLight,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppTheme.greenGoEarn, width: 1.5),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.check_circle_rounded,
+              color: AppTheme.greenGoEarn, size: 22),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              summary.isEmpty
+                  ? (isHi
+                      ? 'पुष्ट किया गया'
+                      : (isEn ? 'Confirmed' : 'पक्के झाले'))
+                  : (isHi
+                      ? 'पुष्ट किया गया: $summary'
+                      : (isEn
+                          ? 'Confirmed: $summary'
+                          : 'पक्के झाले: $summary')),
+              style: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w800,
+                color: AppTheme.greenGoEarn,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }

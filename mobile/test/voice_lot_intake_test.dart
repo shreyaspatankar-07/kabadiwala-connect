@@ -97,6 +97,25 @@ class ThrowingTtsAudioService extends AudioFeedbackService {
   }
 }
 
+class TrackingAudioService extends AudioFeedbackService {
+  TrackingAudioService() : super.custom(enableAudio: false);
+
+  int spokenCount = 0;
+  int stopCount = 0;
+  String? lastSpoken;
+
+  @override
+  Future<void> speakCustomText(String text, {String? localeOverride}) async {
+    spokenCount++;
+    lastSpoken = text;
+  }
+
+  @override
+  Future<void> stop() async {
+    stopCount++;
+  }
+}
+
 class DelayedEdgeClassifier extends MaterialClassifier {
   DelayedEdgeClassifier(this.completer);
   final Completer<List<PredictionResult>> completer;
@@ -177,7 +196,8 @@ void main() {
     await tester.pump(const Duration(milliseconds: 350));
   }
 
-  testWidgets('1. Permission denial shows localized guidance without blocking manual intake',
+  testWidgets(
+      '1. Permission denial shows localized guidance without blocking manual intake',
       (tester) async {
     final perm = FakePermissionGateway(VoicePermissionStatus.denied);
     await tester.pumpWidget(buildSubject(perm: perm, locale: 'mr'));
@@ -201,7 +221,8 @@ void main() {
       fail('API must not be called on cancel');
     });
 
-    await tester.pumpWidget(buildSubject(perm: perm, recorder: recorder, api: api));
+    await tester
+        .pumpWidget(buildSubject(perm: perm, recorder: recorder, api: api));
     await tester.pumpAndSettle();
 
     await openVoiceSheet(tester);
@@ -218,7 +239,8 @@ void main() {
     expect(File(createdPath).existsSync(), isFalse);
   });
 
-  testWidgets('3. 10s auto-stop triggers exactly one stop and prevents duplicate upload',
+  testWidgets(
+      '3. 10s auto-stop triggers exactly one stop and prevents duplicate upload',
       (tester) async {
     final recorder = FakeAudioRecorder();
     String? poppedPath;
@@ -233,7 +255,8 @@ void main() {
                   context: ctx,
                   builder: (_) => VoiceRecordingSheet(
                     recorder: recorder,
-                    outputPath: '${Directory.systemTemp.path}/auto_stop_test.m4a',
+                    outputPath:
+                        '${Directory.systemTemp.path}/auto_stop_test.m4a',
                     locale: 'en',
                     maxSeconds: 2,
                   ),
@@ -259,7 +282,8 @@ void main() {
     await deleteTempVoiceFile(poppedPath);
   });
 
-  testWidgets('4. Successful autofill updates category, weight, payout, TTS, and Correct never submits lot',
+  testWidgets(
+      '4. Successful autofill updates category, weight, payout, TTS, and Correct never submits lot',
       (tester) async {
     final perm = FakePermissionGateway(VoicePermissionStatus.granted);
     final recorder = FakeAudioRecorder();
@@ -295,7 +319,8 @@ void main() {
     // 20 kg Cables @ 680/kg = ₹13600
     expect(find.textContaining('13600'), findsWidgets);
 
-    await tester.ensureVisible(find.byKey(const Key('btn_voice_confirm_correct')));
+    await tester
+        .ensureVisible(find.byKey(const Key('btn_voice_confirm_correct')));
     await tester.tap(find.byKey(const Key('btn_voice_confirm_correct')));
     await tester.pumpAndSettle();
 
@@ -303,7 +328,8 @@ void main() {
     expect(find.textContaining('पक्के झाले'), findsOneWidget);
   });
 
-  testWidgets('5. Ambiguous response with valid weight fills 10 kg and preserves unresolved category',
+  testWidgets(
+      '5. Ambiguous response with valid weight fills 10 kg and preserves unresolved category',
       (tester) async {
     final perm = FakePermissionGateway(VoicePermissionStatus.granted);
     final recorder = FakeAudioRecorder();
@@ -320,19 +346,28 @@ void main() {
       );
     });
 
-    await tester.pumpWidget(buildSubject(perm: perm, recorder: recorder, api: api));
+    await tester
+        .pumpWidget(buildSubject(perm: perm, recorder: recorder, api: api));
     await tester.pumpAndSettle();
 
     await openVoiceSheet(tester);
     await tester.tap(find.byKey(const Key('btn_voice_stop_and_fill')));
     await tester.pumpAndSettle();
 
-    final weightField = tester.widget<TextFormField>(find.byKey(const Key('manual_weight_field')));
+    final weightField = tester
+        .widget<TextFormField>(find.byKey(const Key('manual_weight_field')));
     expect(weightField.controller?.text, '10');
-    expect(find.textContaining('CRT की LCD ते निवडा.'), findsOneWidget);
+
+    // Only the genuinely still-missing field is asked for. Weight is already
+    // filled, so the stale backend "CRT vs LCD" prompt is superseded by a plain
+    // material-type question and weight is never requested again.
+    expect(find.textContaining('CRT की LCD ते निवडा.'), findsNothing);
+    expect(find.textContaining('वजन किती आहे'), findsNothing);
+    expect(find.textContaining('मालाचा प्रकार सांगा'), findsOneWidget);
   });
 
-  testWidgets('6. Image-vs-voice conflict shows side-by-side choice & late Edge AI does not overwrite voice',
+  testWidgets(
+      '6. Edge AI suggests CRT then Voice says PCB -> PCB wins with no conflict chooser',
       (tester) async {
     final edgeCompleter = Completer<List<PredictionResult>>();
     final classifier = DelayedEdgeClassifier(edgeCompleter);
@@ -340,8 +375,8 @@ void main() {
     final recorder = FakeAudioRecorder();
     final api = FakeVoiceApiClient((_, __) async {
       return const VoiceLotParseResult(
-        transcript: 'दहा किलो केबल',
-        category: 'Cables',
+        transcript: 'दहा किलो पीसीबी',
+        category: 'PCB',
         weightKg: 10.0,
         confidence: 'high',
         status: 'success',
@@ -355,48 +390,54 @@ void main() {
       recorder: recorder,
       api: api,
       classifier: classifier,
+      locale: 'en',
     ));
     await tester.pumpAndSettle();
 
-    // Trigger photo capture (in test env, simulates 1 photo and awaits Edge AI)
+    // Edge AI resolves first and pre-fills CRT (nothing chosen by user yet).
     await tester.tap(find.byKey(const Key('btn_scan_edge_ai')));
     await tester.pump();
+    edgeCompleter.complete(const [
+      PredictionResult(
+        categoryId: 'CRT',
+        displayNameKey: 'catCrt',
+        confidence: 0.91,
+        icon: Icons.tv_rounded,
+        color: Colors.orange,
+      ),
+    ]);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('category_tile_CRT')), findsOneWidget);
 
-    // Before Edge AI resolves, user completes voice intake -> Cables
+    // Voice says PCB -> applied immediately, strictly overriding Edge AI.
     await openVoiceSheet(tester);
     await tester.tap(find.byKey(const Key('btn_voice_stop_and_fill')));
     await tester.pumpAndSettle();
 
-    await tester.ensureVisible(find.byKey(const Key('btn_voice_confirm_correct')));
+    // The ML-vs-voice conflict chooser is never rendered, in any form.
+    expect(find.byKey(const Key('voice_edge_conflict_box')), findsNothing);
+    expect(find.byKey(const Key('btn_conflict_edge_CRT')), findsNothing);
+    expect(find.byKey(const Key('btn_conflict_voice_PCB')), findsNothing);
+    expect(find.byKey(const Key('voice_confirmation_card')), findsOneWidget);
+
+    // PCB (not CRT) is the category held on the form.
+    await tester
+        .ensureVisible(find.byKey(const Key('btn_voice_confirm_correct')));
     await tester.tap(find.byKey(const Key('btn_voice_confirm_correct')));
-    await tester.pump();
-
-    // Now late Edge AI resolves with Batteries
-    edgeCompleter.complete(const [
-      PredictionResult(
-        categoryId: 'Batteries',
-        displayNameKey: 'catBatteries',
-        confidence: 0.88,
-        icon: Icons.battery_charging_full_rounded,
-        color: Colors.red,
-      ),
-    ]);
     await tester.pumpAndSettle();
-
-    // Side-by-side conflict box is shown and confirmed voice Cables was NOT overwritten
-    expect(find.byKey(const Key('voice_edge_conflict_box')), findsOneWidget);
-    expect(find.byKey(const Key('btn_conflict_edge_Batteries')), findsOneWidget);
-    expect(find.byKey(const Key('btn_conflict_voice_Cables')), findsOneWidget);
+    expect(find.textContaining('Confirmed: PCB, 10 kg'), findsOneWidget);
   });
 
-  testWidgets('7. Voice response arriving after form submission/reset is ignored cleanly',
+  testWidgets(
+      '7. Voice response arriving after form submission/reset is ignored cleanly',
       (tester) async {
     final perm = FakePermissionGateway(VoicePermissionStatus.granted);
     final recorder = FakeAudioRecorder();
     final apiCompleter = Completer<VoiceLotParseResult>();
     final api = FakeVoiceApiClient((_, __) => apiCompleter.future);
 
-    await tester.pumpWidget(buildSubject(perm: perm, recorder: recorder, api: api));
+    await tester
+        .pumpWidget(buildSubject(perm: perm, recorder: recorder, api: api));
     await tester.pumpAndSettle();
 
     await openVoiceSheet(tester);
@@ -407,7 +448,8 @@ void main() {
     expect(find.byKey(const Key('voice_inline_processing')), findsOneWidget);
 
     // Collector submits the lot manually while voice request is still in-flight
-    await tester.ensureVisible(find.byKey(const Key('save_offline_lot_button')));
+    await tester
+        .ensureVisible(find.byKey(const Key('save_offline_lot_button')));
     await tester.tap(find.byKey(const Key('save_offline_lot_button')));
     await tester.pumpAndSettle();
     expect(api.cancelCount, greaterThanOrEqualTo(1));
@@ -427,7 +469,8 @@ void main() {
     expect(find.byKey(const Key('voice_confirmation_card')), findsNothing);
   });
 
-  testWidgets('8. TTS failure never blocks lot intake & timeout preserves photo + fields',
+  testWidgets(
+      '8. TTS failure never blocks lot intake & timeout preserves photo + fields',
       (tester) async {
     final perm = FakePermissionGateway(VoicePermissionStatus.granted);
     final recorder = FakeAudioRecorder();
@@ -485,14 +528,16 @@ void main() {
 
     expect(find.byKey(const Key('voice_error_banner')), findsOneWidget);
     expect(
-      find.text('सध्या आवाज सेवा उपलब्ध नाही. खाली मालाचा प्रकार आणि वजन निवडा.'),
+      find.text(
+          'सध्या आवाज सेवा उपलब्ध नाही. खाली मालाचा प्रकार आणि वजन निवडा.'),
       findsOneWidget,
     );
     // Captured photo badge still preserved
     expect(find.text('≤ 200 KB ✓ SHA-256'), findsOneWidget);
   });
 
-  testWidgets('9. 401 Unauthorized shows session expired message instead of generic unavailable',
+  testWidgets(
+      '9. 401 Unauthorized shows session expired message instead of generic unavailable',
       (tester) async {
     final perm = FakePermissionGateway(VoicePermissionStatus.granted);
     final recorder = FakeAudioRecorder();
@@ -504,7 +549,8 @@ void main() {
       );
     });
 
-    await tester.pumpWidget(buildSubject(perm: perm, recorder: recorder, api: api));
+    await tester
+        .pumpWidget(buildSubject(perm: perm, recorder: recorder, api: api));
     await tester.pumpAndSettle();
 
     await openVoiceSheet(tester);
@@ -513,5 +559,133 @@ void main() {
 
     expect(find.byKey(const Key('voice_error_banner')), findsOneWidget);
     expect(find.text('Session expired — please log in again'), findsOneWidget);
+  });
+
+  testWidgets(
+      '10. Turn 1 gives category only, turn 2 gives weight only -> both merge with no clarification loop',
+      (tester) async {
+    final perm = FakePermissionGateway(VoicePermissionStatus.granted);
+    final recorder = FakeAudioRecorder();
+    final audio = TrackingAudioService();
+    int turn = 0;
+    final api = FakeVoiceApiClient((_, __) async {
+      turn++;
+      if (turn == 1) {
+        return const VoiceLotParseResult(
+          transcript: 'मिक्स्ड प्लास्टिक',
+          category: 'Mixed Plastics',
+          weightKg: null,
+          confidence: 'medium',
+          status: 'partial',
+          source: 'deterministic',
+          requiresConfirmation: true,
+          clarificationPrompt: 'वजन किती आहे — किलोमध्ये सांगा?',
+        );
+      }
+      return const VoiceLotParseResult(
+        transcript: 'दोन किलो',
+        category: null,
+        weightKg: 2.0,
+        confidence: 'medium',
+        status: 'partial',
+        source: 'deterministic',
+        requiresConfirmation: true,
+        clarificationPrompt: 'मालाचा प्रकार सांगा — उदा. पीसीबी किंवा केबल?',
+      );
+    });
+
+    await tester.pumpWidget(buildSubject(
+      perm: perm,
+      recorder: recorder,
+      api: api,
+      audio: audio,
+      locale: 'en',
+    ));
+    await tester.pumpAndSettle();
+
+    // Turn 1: category only, weight still missing.
+    await openVoiceSheet(tester);
+    await tester.tap(find.byKey(const Key('btn_voice_stop_and_fill')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('voice_confirmation_card')), findsOneWidget);
+
+    // Turn 2: weight only -> must merge with the category captured in turn 1.
+    await tester.ensureVisible(find.byKey(const Key('btn_voice_speak_again')));
+    await tester.tap(find.byKey(const Key('btn_voice_speak_again')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.tap(find.byKey(const Key('btn_voice_stop_and_fill')));
+    await tester.pumpAndSettle();
+
+    expect(turn, 2);
+
+    // Both fields are held at once, so neither prompt may appear again.
+    expect(find.text('Mixed Plastics'), findsOneWidget);
+    expect(find.textContaining('2 kg'), findsWidgets);
+    expect(find.textContaining('Which material type'), findsNothing);
+    expect(find.textContaining('weigh'), findsNothing);
+
+    // Finalizing shows BOTH merged fields in a single quiet chip.
+    await tester
+        .ensureVisible(find.byKey(const Key('btn_voice_confirm_correct')));
+    await tester.tap(find.byKey(const Key('btn_voice_confirm_correct')));
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('Confirmed: Mixed Plastics, 2 kg'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('11. Correct stops TTS, hides the prompt and never re-asks',
+      (tester) async {
+    final perm = FakePermissionGateway(VoicePermissionStatus.granted);
+    final recorder = FakeAudioRecorder();
+    final audio = TrackingAudioService();
+    final api = FakeVoiceApiClient((_, __) async {
+      return const VoiceLotParseResult(
+        transcript: 'पाच किलो पीसीबी',
+        category: 'PCB',
+        weightKg: 5.0,
+        confidence: 'high',
+        status: 'success',
+        source: 'deterministic',
+        requiresConfirmation: true,
+      );
+    });
+
+    await tester.pumpWidget(buildSubject(
+      perm: perm,
+      recorder: recorder,
+      api: api,
+      audio: audio,
+      locale: 'en',
+    ));
+    await tester.pumpAndSettle();
+
+    await openVoiceSheet(tester);
+    await tester.tap(find.byKey(const Key('btn_voice_stop_and_fill')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('voice_confirmation_card')), findsOneWidget);
+    // TTS fires exactly once per voice response.
+    expect(audio.spokenCount, 1);
+
+    // Rebuilds never re-speak.
+    await tester.pump(const Duration(seconds: 1));
+    expect(audio.spokenCount, 1);
+
+    await tester
+        .ensureVisible(find.byKey(const Key('btn_voice_confirm_correct')));
+    await tester.tap(find.byKey(const Key('btn_voice_confirm_correct')));
+    await tester.pumpAndSettle();
+
+    // TTS is stopped and the interactive card collapses into a quiet chip.
+    expect(audio.stopCount, greaterThanOrEqualTo(1));
+    expect(find.byKey(const Key('voice_confirmation_card')), findsNothing);
+    expect(find.byKey(const Key('voice_confirmed_chip')), findsOneWidget);
+    expect(find.byKey(const Key('btn_voice_confirm_correct')), findsNothing);
+    expect(find.byKey(const Key('btn_voice_speak_again')), findsNothing);
+    // No "is it correct?" re-prompt of any kind.
+    expect(audio.spokenCount, 1);
   });
 }
