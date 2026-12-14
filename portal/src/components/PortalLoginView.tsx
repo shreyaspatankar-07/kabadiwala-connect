@@ -33,20 +33,8 @@ export function PortalLoginView({
   const [loginRole, setLoginRole] = useState<UserRole>(defaultRole);
   const [isRegisterMode, setIsRegisterMode] = useState(false);
 
-  const [email, setEmail] = useState(
-    defaultRole === "admin"
-      ? "admin@jnarddc.gov.in"
-      : defaultRole === "public"
-      ? "citizen@mumbai.gov.in"
-      : "recycler-a@kabadiwaconnect.xyz"
-  );
-  const [password, setPassword] = useState(
-    defaultRole === "admin"
-      ? "admin123"
-      : defaultRole === "public"
-      ? "citizen123"
-      : "recycler123"
-  );
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [address, setAddress] = useState("");
@@ -58,16 +46,8 @@ export function PortalLoginView({
     setErrorMsg("");
     clearSessionExpiredMessage();
     setIsRegisterMode(false);
-    if (role === "recycler") {
-      setEmail("recycler-a@kabadiwaconnect.xyz");
-      setPassword("recycler123");
-    } else if (role === "admin") {
-      setEmail("admin@jnarddc.gov.in");
-      setPassword("admin123");
-    } else {
-      setEmail("citizen@mumbai.gov.in");
-      setPassword("citizen123");
-    }
+    setEmail("");
+    setPassword("");
   };
 
   const resolveEffectiveRole = (submittedEmail: string): UserRole => {
@@ -455,7 +435,7 @@ export function PortalLoginView({
                 </button>
               </form>
             ) : (
-              <form onSubmit={handleLoginSubmit} className="space-y-4">
+              <form onSubmit={handleLoginSubmit} autoComplete="off" className="space-y-4">
                 <div>
                   <label className="text-xs font-bold text-slate-300 block mb-1">
                     {t.emailPlaceholder}
@@ -463,9 +443,10 @@ export function PortalLoginView({
                   <input
                     type="email"
                     required
+                    autoComplete="off"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder="e.g. recycler-a@kabadiwaconnect.xyz"
+                    placeholder="Enter your email address"
                     data-testid="input-email"
                     className="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-2.5 text-white text-sm font-semibold focus:outline-none focus:border-emerald-500"
                   />
@@ -478,8 +459,10 @@ export function PortalLoginView({
                   <input
                     type="password"
                     required
+                    autoComplete="off"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Enter your password"
                     data-testid="input-password"
                     className="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-2.5 text-white text-sm font-semibold focus:outline-none focus:border-emerald-500"
                   />
