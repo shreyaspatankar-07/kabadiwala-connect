@@ -5,7 +5,8 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
-import 'package:record/record.dart';
+import 'package:record_platform_interface/record_platform_interface.dart';
+import 'package:uuid/uuid.dart';
 
 import '../auth/session_service.dart';
 import '../config/app_config.dart';
@@ -41,11 +42,17 @@ abstract class VoiceAudioRecorder {
 }
 
 class RecordVoiceAudioRecorder implements VoiceAudioRecorder {
-  final AudioRecorder _recorder = AudioRecorder();
+  final String _recorderId = const Uuid().v4();
+  bool _created = false;
 
   @override
   Future<void> startRecording(String outputPath) async {
-    await _recorder.start(
+    if (!_created) {
+      await RecordPlatform.instance.create(_recorderId);
+      _created = true;
+    }
+    await RecordPlatform.instance.start(
+      _recorderId,
       const RecordConfig(
         encoder: AudioEncoder.aacLc,
         bitRate: 64000,
@@ -58,20 +65,24 @@ class RecordVoiceAudioRecorder implements VoiceAudioRecorder {
 
   @override
   Future<String?> stopRecording() async {
-    return await _recorder.stop();
+    if (!_created) return null;
+    return await RecordPlatform.instance.stop(_recorderId);
   }
 
   @override
   Future<void> cancel() async {
+    if (!_created) return;
     try {
-      await _recorder.cancel();
+      await RecordPlatform.instance.cancel(_recorderId);
     } catch (_) {}
   }
 
   @override
   Future<void> dispose() async {
+    if (!_created) return;
     try {
-      await _recorder.dispose();
+      await RecordPlatform.instance.dispose(_recorderId);
+      _created = false;
     } catch (_) {}
   }
 }
