@@ -8,6 +8,7 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:record_platform_interface/record_platform_interface.dart';
 import 'package:uuid/uuid.dart';
 
+import '../auth/auth_token_service.dart';
 import '../auth/session_service.dart';
 import '../config/app_config.dart';
 import 'voice_lot_models.dart';
@@ -100,13 +101,25 @@ class HttpVoiceLotApiClient implements VoiceLotApiClient {
   HttpVoiceLotApiClient({
     http.Client Function()? clientFactory,
     Future<String?> Function()? tokenProvider,
+    Future<String?> Function()? tokenRefresher,
   })  : _clientFactory = clientFactory ?? http.Client.new,
-        _tokenProvider = tokenProvider ?? SessionService.getAuthToken;
+        _tokenProvider = tokenProvider ?? SessionService.getAuthToken,
+        _tokenRefresher =
+            tokenRefresher ?? AuthTokenService.instance.refreshAccessToken;
 
   static const Duration requestDeadline = Duration(seconds: 12);
+  static const String sessionExpiredMessage =
+      'Session expired — please log in again';
 
   final http.Client Function() _clientFactory;
+
+  /// Reads the very same JWT the working authenticated endpoints use
+  /// (`/sync/pull`, `/sync/push`, `/lots` all go through
+  /// `SessionService.getAuthHeaders()`).
   final Future<String?> Function() _tokenProvider;
+
+  /// Obtains a fresh JWT for a single retry after a `401`/`403`.
+  final Future<String?> Function()? _tokenRefresher;
   http.Client? _activeClient;
 
   @override
@@ -115,6 +128,33 @@ class HttpVoiceLotApiClient implements VoiceLotApiClient {
       _activeClient?.close();
     } catch (_) {}
     _activeClient = null;
+  }
+
+  Future<http.Response> _sendMultipart({
+    required http.Client client,
+    required File audioFile,
+    required String lang,
+    required String? token,
+  }) async {
+    final uri = Uri.parse('${AppConfig.apiBaseUrl}/voice/parse-lot');
+    final request = http.MultipartRequest('POST', uri);
+    request.fields['lang'] = lang;
+
+    final effectiveToken =
+        (token != null && token.trim().isNotEmpty) ? token.trim() : null;
+    if (effectiveToken != null) {
+      request.headers['Authorization'] = 'Bearer $effectiveToken';
+    }
+
+    request.files.add(
+      await http.MultipartFile.fromPath(
+        'audio',
+        audioFile.path,
+      ),
+    );
+
+    final streamed = await client.send(request).timeout(requestDeadline);
+    return await http.Response.fromStream(streamed).timeout(requestDeadline);
   }
 
   @override
@@ -127,28 +167,52 @@ class HttpVoiceLotApiClient implements VoiceLotApiClient {
     _activeClient = client;
 
     try {
-      final uri = Uri.parse('${AppConfig.apiBaseUrl}/voice/parse-lot');
-      final request = http.MultipartRequest('POST', uri);
-      request.fields['lang'] = lang;
-
-      final token = await _tokenProvider();
-      if (token != null && token.isNotEmpty) {
-        request.headers['Authorization'] = 'Bearer $token';
-      }
-
-      request.files.add(
-        await http.MultipartFile.fromPath(
-          'audio',
-          audioFile.path,
-        ),
+      var token = await _tokenProvider();
+      var response = await _sendMultipart(
+        client: client,
+        audioFile: audioFile,
+        lang: lang,
+        token: token,
       );
 
-      final streamed = await client.send(request).timeout(requestDeadline);
-      final response = await http.Response.fromStream(streamed).timeout(requestDeadline);
+      // Single retry with a refreshed token: /voice/parse-lot is the only
+      // mobile endpoint that hard-requires `get_current_user`, so a stale or
+      // missing JWT surfaces here as 401 while /sync/pull stays 200.
+      if (response.statusCode == 401 || response.statusCode == 403) {
+        final previous = token?.trim();
+        String? refreshed;
+        try {
+          refreshed = await _tokenRefresher?.call();
+        } catch (_) {
+          refreshed = null;
+        }
+        final refreshedToken =
+            (refreshed != null && refreshed.trim().isNotEmpty)
+                ? refreshed.trim()
+                : null;
+
+        if (refreshedToken != null && refreshedToken != previous) {
+          token = refreshedToken;
+          response = await _sendMultipart(
+            client: client,
+            audioFile: audioFile,
+            lang: lang,
+            token: token,
+          );
+        }
+      }
 
       if (response.statusCode == 200) {
         final decoded = jsonDecode(response.body) as Map<String, dynamic>;
         return VoiceLotParseResult.fromJson(decoded);
+      }
+
+      if (response.statusCode == 401 || response.statusCode == 403) {
+        throw VoiceApiException(
+          code: 'SESSION_EXPIRED',
+          message: sessionExpiredMessage,
+          statusCode: response.statusCode,
+        );
       }
 
       String code = 'TRANSCRIPTION_FAILED';

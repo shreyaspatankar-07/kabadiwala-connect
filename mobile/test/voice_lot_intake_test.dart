@@ -491,4 +491,27 @@ void main() {
     // Captured photo badge still preserved
     expect(find.text('≤ 200 KB ✓ SHA-256'), findsOneWidget);
   });
+
+  testWidgets('9. 401 Unauthorized shows session expired message instead of generic unavailable',
+      (tester) async {
+    final perm = FakePermissionGateway(VoicePermissionStatus.granted);
+    final recorder = FakeAudioRecorder();
+    final api = FakeVoiceApiClient((_, __) async {
+      throw const VoiceApiException(
+        code: 'SESSION_EXPIRED',
+        message: HttpVoiceLotApiClient.sessionExpiredMessage,
+        statusCode: 401,
+      );
+    });
+
+    await tester.pumpWidget(buildSubject(perm: perm, recorder: recorder, api: api));
+    await tester.pumpAndSettle();
+
+    await openVoiceSheet(tester);
+    await tester.tap(find.byKey(const Key('btn_voice_stop_and_fill')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('voice_error_banner')), findsOneWidget);
+    expect(find.text('Session expired — please log in again'), findsOneWidget);
+  });
 }

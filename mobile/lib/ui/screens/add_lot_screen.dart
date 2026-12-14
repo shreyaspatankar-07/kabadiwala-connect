@@ -1813,6 +1813,20 @@ class _AddLotScreenState extends State<AddLotScreen> {
         catRevAtStart: catRevAtStart,
         weightRevAtStart: weightRevAtStart,
       );
+    } on VoiceApiException catch (e) {
+      if (!mounted || generation != _voiceRequestGeneration) {
+        return;
+      }
+      final isAuthError = e.code == 'SESSION_EXPIRED' ||
+          e.statusCode == 401 ||
+          e.statusCode == 403;
+      setState(() {
+        _voicePhase = VoiceIntakePhase.error;
+        _voiceBannerPermanentDenial = false;
+        _voiceBannerMessage = isAuthError
+            ? HttpVoiceLotApiClient.sessionExpiredMessage
+            : VoiceLocalization.unavailableBannerText(widget.locale);
+      });
     } catch (_) {
       if (!mounted || generation != _voiceRequestGeneration) {
         return;

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../core/audio/audio_service.dart';
+import '../../core/auth/auth_token_service.dart';
 import '../../core/auth/otp_service.dart';
 import '../../core/auth/session_service.dart';
 import '../../core/haptics/haptic_service.dart';
@@ -184,6 +185,13 @@ class _ForgotPinOtpScreenState extends State<ForgotPinOtpScreen> {
 
     if (isValid) {
       await HapticService.heavyImpact();
+
+      // OTP ownership is proven: capture the backend JWT so authenticated calls
+      // such as /voice/parse-lot work for the rest of the session.
+      try {
+        await AuthTokenService.instance
+            .provisionWithOtp(phone: phone, otp: otp);
+      } catch (_) {}
       setState(() => _isVerifying = false);
       Navigator.of(context).pushReplacement(
         MaterialPageRoute(
@@ -219,8 +227,7 @@ class _ForgotPinOtpScreenState extends State<ForgotPinOtpScreen> {
   @override
   Widget build(BuildContext context) {
     final resetTitle = _t('नवीन पिन बनवा', 'नया पिन बनाएं', 'Reset PIN');
-    final verifyTitle =
-        _t('ओटीपी टाका', 'ओटीपी दर्ज करें', 'Enter OTP');
+    final verifyTitle = _t('ओटीपी टाका', 'ओटीपी दर्ज करें', 'Enter OTP');
 
     return Scaffold(
       appBar: AppBar(
@@ -241,7 +248,8 @@ class _ForgotPinOtpScreenState extends State<ForgotPinOtpScreen> {
         child: _isLoadingPhone
             ? const Center(child: CircularProgressIndicator())
             : SingleChildScrollView(
-                padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 16.0),
+                padding: const EdgeInsets.symmetric(
+                    horizontal: 24.0, vertical: 16.0),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -253,7 +261,8 @@ class _ForgotPinOtpScreenState extends State<ForgotPinOtpScreen> {
                     const SizedBox(height: 12),
                     if (_registeredPhone == null)
                       ..._buildNoPhoneState()
-                    else ..._buildOtpState(verifyTitle),
+                    else
+                      ..._buildOtpState(verifyTitle),
                   ],
                 ),
               ),
@@ -329,11 +338,13 @@ class _ForgotPinOtpScreenState extends State<ForgotPinOtpScreen> {
               ? const SizedBox(
                   width: 22,
                   height: 22,
-                  child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white),
+                  child: CircularProgressIndicator(
+                      strokeWidth: 2.5, color: Colors.white),
                 )
               : Text(
                   _t('ओटीपी पाठवा', 'ओटीपी भेजें', 'Send OTP'),
-                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+                  style: const TextStyle(
+                      fontSize: 18, fontWeight: FontWeight.w800),
                 ),
         )
       else ...[
@@ -351,7 +362,9 @@ class _ForgotPinOtpScreenState extends State<ForgotPinOtpScreen> {
                 border: Border.all(
                   color: _errorMessage != null
                       ? AppTheme.dangerRed
-                      : (isFilled ? AppTheme.greenGoEarn : Colors.grey.shade400),
+                      : (isFilled
+                          ? AppTheme.greenGoEarn
+                          : Colors.grey.shade400),
                   width: 2.5,
                 ),
               ),

@@ -46,14 +46,18 @@ class PrivacyScreen extends StatelessWidget {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: Row(
           children: [
-            const Icon(Icons.delete_forever_rounded, color: AppTheme.dangerRed, size: 28),
+            const Icon(Icons.delete_forever_rounded,
+                color: AppTheme.dangerRed, size: 28),
             const SizedBox(width: 8),
             Expanded(
               child: Text(
                 isMr
                     ? 'खात्री करा: सर्व डेटा नष्ट करायचा?'
-                    : (isHi ? 'पुष्टि करें: क्या सारा डेटा हटाना है?' : 'Confirm Data Deletion'),
-                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900),
+                    : (isHi
+                        ? 'पुष्टि करें: क्या सारा डेटा हटाना है?'
+                        : 'Confirm Data Deletion'),
+                style:
+                    const TextStyle(fontSize: 16, fontWeight: FontWeight.w900),
               ),
             ),
           ],
@@ -74,11 +78,15 @@ class PrivacyScreen extends StatelessWidget {
           ),
           ElevatedButton(
             key: const Key('btn_confirm_delete_data'),
-            style: ElevatedButton.styleFrom(backgroundColor: AppTheme.dangerRed),
+            style:
+                ElevatedButton.styleFrom(backgroundColor: AppTheme.dangerRed),
             onPressed: () => Navigator.pop(ctx, true),
             child: Text(
-              isMr ? 'हो, डेटा नष्ट करा' : (isHi ? 'हां, डेटा हटाएं' : 'Yes, Delete'),
-              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+              isMr
+                  ? 'हो, डेटा नष्ट करा'
+                  : (isHi ? 'हां, डेटा हटाएं' : 'Yes, Delete'),
+              style: const TextStyle(
+                  color: Colors.white, fontWeight: FontWeight.bold),
             ),
           ),
         ],
@@ -93,11 +101,13 @@ class PrivacyScreen extends StatelessWidget {
         await db.delete(db.localLedger).go();
         await db.delete(db.syncQueueEntries).go();
         await SessionService.clearSession();
+        AuthTokenService.instance.clearSessionCredentials();
         SafetyRepository().clearAcknowledgements();
 
         // 2. Play audio feedback and haptics
         unawaited(HapticService.heavyImpact());
-        await audioService.speakPrompt('dataDeletedNotice', localeOverride: locale);
+        await audioService.speakPrompt('dataDeletedNotice',
+            localeOverride: locale);
 
         // 3. Show confirmation snackbar
         messenger.showSnackBar(
@@ -105,7 +115,9 @@ class PrivacyScreen extends StatelessWidget {
             content: Text(
               isMr
                   ? 'सर्व डेटा यशस्वीरीत्या नष्ट करण्यात आला'
-                  : (isHi ? 'सारा डेटा सफलतापूर्वक हटा दिया गया' : 'All data erased successfully'),
+                  : (isHi
+                      ? 'सारा डेटा सफलतापूर्वक हटा दिया गया'
+                      : 'All data erased successfully'),
             ),
             backgroundColor: AppTheme.dangerRed,
           ),
@@ -117,7 +129,8 @@ class PrivacyScreen extends StatelessWidget {
         } else {
           navigator.pushReplacement(
             MaterialPageRoute(
-              builder: (_) => LanguageSelectionScreen(audioService: audioService),
+              builder: (_) =>
+                  LanguageSelectionScreen(audioService: audioService),
             ),
           );
         }
@@ -166,7 +179,9 @@ class PrivacyScreen extends StatelessWidget {
                 decoration: BoxDecoration(
                   color: Colors.white,
                   borderRadius: BorderRadius.circular(24),
-                  border: Border.all(color: AppTheme.greenGoEarn.withValues(alpha: 0.3), width: 2),
+                  border: Border.all(
+                      color: AppTheme.greenGoEarn.withValues(alpha: 0.3),
+                      width: 2),
                   boxShadow: [
                     BoxShadow(
                       color: Colors.black.withValues(alpha: 0.04),
@@ -212,7 +227,8 @@ class PrivacyScreen extends StatelessWidget {
                           : (isHi
                               ? 'हम आधार कार्ड, पूरा नाम या घर का पता कभी नहीं मांगते। केवल वजन और भाव दर्ज होता है।'
                               : 'We never collect Aadhaar numbers, real names or home addresses. Only scrap weight and transaction rates are stored.'),
-                      style: const TextStyle(fontSize: 13, color: AppTheme.textMuted, height: 1.4),
+                      style: const TextStyle(
+                          fontSize: 13, color: AppTheme.textMuted, height: 1.4),
                       textAlign: TextAlign.center,
                     ),
                   ],
@@ -239,7 +255,9 @@ class PrivacyScreen extends StatelessWidget {
                 icon: Icons.pin_outlined,
                 title: isMr
                     ? '२. गुप्त पिन किंवा मोबाईल ओटीपी'
-                    : (isHi ? '२. गुप्त पिन या मोबाइल ओटीपी' : '2. PIN or Phone OTP Only'),
+                    : (isHi
+                        ? '२. गुप्त पिन या मोबाइल ओटीपी'
+                        : '2. PIN or Phone OTP Only'),
                 subtitle: isMr
                     ? 'फक्त ४ अंकांचा सोपा पिन टाकून अ‍ॅप चालते.'
                     : (isHi
@@ -282,7 +300,8 @@ class PrivacyScreen extends StatelessWidget {
                   listenable: DemoModeService.instance,
                   builder: (context, _) {
                     final isDemo = DemoModeService.instance.isDemoMode;
-                    final isSimOffline = DemoModeService.instance.isSimulatedOffline;
+                    final isSimOffline =
+                        DemoModeService.instance.isSimulatedOffline;
 
                     return Container(
                       key: const Key('demo_mode_settings_card'),
@@ -291,7 +310,9 @@ class PrivacyScreen extends StatelessWidget {
                         color: isDemo ? Colors.amber.shade50 : Colors.white,
                         borderRadius: BorderRadius.circular(18),
                         border: Border.all(
-                          color: isDemo ? Colors.amber.shade600 : AppTheme.borderColor,
+                          color: isDemo
+                              ? Colors.amber.shade600
+                              : AppTheme.borderColor,
                           width: isDemo ? 2.0 : 1.5,
                         ),
                       ),
@@ -302,7 +323,9 @@ class PrivacyScreen extends StatelessWidget {
                             children: [
                               Icon(
                                 Icons.science_rounded,
-                                color: isDemo ? Colors.amber.shade800 : AppTheme.textMuted,
+                                color: isDemo
+                                    ? Colors.amber.shade800
+                                    : AppTheme.textMuted,
                                 size: 26,
                               ),
                               const SizedBox(width: 10),
@@ -313,9 +336,12 @@ class PrivacyScreen extends StatelessWidget {
                                     Text(
                                       isMr
                                           ? 'परीक्षक डेमो मोड (Demo Mode)'
-                                          : (isHi ? 'जज डेमो मोड (Demo Mode)' : 'Judges Demo Mode'),
+                                          : (isHi
+                                              ? 'जज डेमो मोड (Demo Mode)'
+                                              : 'Judges Demo Mode'),
                                       style: const TextStyle(
-                                          fontWeight: FontWeight.w900, fontSize: 15),
+                                          fontWeight: FontWeight.w900,
+                                          fontSize: 15),
                                     ),
                                     Text(
                                       isMr
@@ -323,8 +349,9 @@ class PrivacyScreen extends StatelessWidget {
                                           : (isHi
                                               ? 'ऑफलाइन टेस्टिंग और नमूना डेटा चालू करें'
                                               : 'Pre-seed offline database for testing'),
-                                      style:
-                                          const TextStyle(fontSize: 12, color: AppTheme.textMuted),
+                                      style: const TextStyle(
+                                          fontSize: 12,
+                                          color: AppTheme.textMuted),
                                     ),
                                   ],
                                 ),
@@ -351,24 +378,28 @@ class PrivacyScreen extends StatelessWidget {
                                         : (isHi
                                             ? 'नेटवर्क कट सिमुलेशन:'
                                             : 'Simulate Offline Mode:'),
-                                    style:
-                                        const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                                    style: const TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w700),
                                   ),
                                 ),
                                 ElevatedButton.icon(
                                   key: const Key('btn_simulate_offline_toggle'),
                                   style: ElevatedButton.styleFrom(
-                                    backgroundColor:
-                                        isSimOffline ? AppTheme.dangerRed : AppTheme.greenGoEarn,
+                                    backgroundColor: isSimOffline
+                                        ? AppTheme.dangerRed
+                                        : AppTheme.greenGoEarn,
                                     foregroundColor: Colors.white,
-                                    padding:
-                                        const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 12, vertical: 8),
                                     shape: RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.circular(12)),
+                                        borderRadius:
+                                            BorderRadius.circular(12)),
                                   ),
                                   onPressed: () {
                                     HapticService.mediumImpact();
-                                    DemoModeService.instance.toggleSimulatedOffline();
+                                    DemoModeService.instance
+                                        .toggleSimulatedOffline();
                                   },
                                   icon: Icon(
                                     isSimOffline
@@ -378,10 +409,15 @@ class PrivacyScreen extends StatelessWidget {
                                   ),
                                   label: Text(
                                     isSimOffline
-                                        ? (isMr ? 'ऑफलाइन मोड' : (isHi ? 'ऑफलाइन' : 'Offline'))
-                                        : (isMr ? 'ऑनलाइन' : (isHi ? 'ऑनलाइन' : 'Online')),
-                                    style:
-                                        const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                                        ? (isMr
+                                            ? 'ऑफलाइन मोड'
+                                            : (isHi ? 'ऑफलाइन' : 'Offline'))
+                                        : (isMr
+                                            ? 'ऑनलाइन'
+                                            : (isHi ? 'ऑनलाइन' : 'Online')),
+                                    style: const TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.bold),
                                   ),
                                 ),
                               ],
@@ -402,7 +438,8 @@ class PrivacyScreen extends StatelessWidget {
                     backgroundColor: AppTheme.dangerRed,
                     foregroundColor: Colors.white,
                     padding: const EdgeInsets.symmetric(vertical: 16),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(16)),
                   ),
                   onPressed: () => _handleDeleteMyData(context),
                   icon: const Icon(Icons.delete_forever_rounded, size: 28),
@@ -412,7 +449,8 @@ class PrivacyScreen extends StatelessWidget {
                         : (isHi
                             ? 'मेरा सारा डेटा हटाएं (Delete Data)'
                             : 'Delete My Data Permanently'),
-                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900),
+                    style: const TextStyle(
+                        fontSize: 16, fontWeight: FontWeight.w900),
                   ),
                 ),
               const SizedBox(height: 16),
@@ -455,12 +493,15 @@ class PrivacyScreen extends StatelessWidget {
                 Text(
                   title,
                   style: const TextStyle(
-                      fontSize: 14, fontWeight: FontWeight.w800, color: AppTheme.textHighContrast),
+                      fontSize: 14,
+                      fontWeight: FontWeight.w800,
+                      color: AppTheme.textHighContrast),
                 ),
                 const SizedBox(height: 2),
                 Text(
                   subtitle,
-                  style: const TextStyle(fontSize: 12, color: AppTheme.textMuted),
+                  style:
+                      const TextStyle(fontSize: 12, color: AppTheme.textMuted),
                 ),
               ],
             ),

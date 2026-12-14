@@ -148,5 +148,59 @@ void main() {
         ),
       );
     });
+
+    test('retries once on 401 when tokenRefresher returns a new token', () async {
+      int attempts = 0;
+      final mockClient = MockClient((request) async {
+        attempts++;
+        if (attempts == 1) {
+          expect(request.headers['Authorization'], 'Bearer stale-jwt');
+          return http.Response('{"detail":"expired"}', 401);
+        }
+        expect(request.headers['Authorization'], 'Bearer fresh-jwt');
+        return http.Response(
+          jsonEncode({
+            'transcript': 'पाच किलो पीसीबी',
+            'category': 'PCB',
+            'weight_kg': 5.0,
+            'confidence': 'high',
+            'status': 'success',
+            'source': 'deterministic',
+            'requires_confirmation': true,
+          }),
+          200,
+        );
+      });
+
+      final api = HttpVoiceLotApiClient(
+        clientFactory: () => mockClient,
+        tokenProvider: () async => 'stale-jwt',
+        tokenRefresher: () async => 'fresh-jwt',
+      );
+      final res = await api.parseLotAudio(audioFile: dummyAudio);
+      expect(attempts, 2);
+      expect(res.normalizedCategory, 'PCB');
+      expect(res.validWeightKg, 5.0);
+    });
+
+    test('throws SESSION_EXPIRED on 401/403 when unauthenticated or refresh fails', () async {
+      final mockClient = MockClient((_) async {
+        return http.Response('{"error":{"code":"AUTH_INVALID_CREDENTIALS"}}', 401);
+      });
+
+      final api = HttpVoiceLotApiClient(
+        clientFactory: () => mockClient,
+        tokenProvider: () async => null,
+      );
+      await expectLater(
+        () => api.parseLotAudio(audioFile: dummyAudio),
+        throwsA(
+          isA<VoiceApiException>()
+              .having((e) => e.code, 'code', 'SESSION_EXPIRED')
+              .having((e) => e.message, 'message', 'Session expired — please log in again')
+              .having((e) => e.statusCode, 'statusCode', 401),
+        ),
+      );
+    });
   });
 }

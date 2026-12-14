@@ -5,6 +5,7 @@ import 'package:drift/drift.dart' as drift;
 import 'package:flutter/material.dart';
 
 import '../../core/audio/audio_service.dart';
+import '../../core/auth/auth_token_service.dart';
 import '../../core/auth/session_service.dart';
 import '../../core/haptics/haptic_service.dart';
 import '../../core/theme/app_theme.dart';
@@ -154,6 +155,11 @@ class _PinLoginScreenState extends State<PinLoginScreen> {
 
     if (isMatch) {
       await HapticService.heavyImpact();
+
+      // Exchange the verified phone + PIN for the backend JWT that
+      // /voice/parse-lot (and every other authenticated endpoint) requires.
+      // Best-effort: offline-first, so a failure never blocks the unlock.
+      await _provisionBackendToken(pin);
       final successMsg = _currentLocale == 'mr'
           ? 'स्वागत आहे! पिन अचूक आहे.'
           : (_currentLocale == 'hi'
@@ -194,6 +200,23 @@ class _PinLoginScreenState extends State<PinLoginScreen> {
                   : 'Incorrect PIN. Please try again.');
         });
       }
+    }
+  }
+
+  /// Fetches and persists the backend JWT for the active collector session.
+  ///
+  /// `/voice/parse-lot` is guarded by `get_current_user`, so without this token
+  /// the voice intake returns 401 while `/sync/pull` (optional auth) stays 200.
+  Future<void> _provisionBackendToken(String pin) async {
+    try {
+      final phone = await SessionService.getPhone();
+      if (phone == null || phone.isEmpty) return;
+      await AuthTokenService.instance.provisionWithPin(
+        phone: phone,
+        pin: pin,
+      );
+    } catch (_) {
+      // Offline or unknown collector on the server: keep the local session.
     }
   }
 
