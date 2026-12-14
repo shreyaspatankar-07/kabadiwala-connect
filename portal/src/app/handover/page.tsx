@@ -1,13 +1,5 @@
-"use client";
+import { redirect } from "next/navigation";
 
-import React from "react";
-import { PortalShell } from "../../components/layout/PortalShell";
-import { HandoverConfirmationView } from "../../components/views/HandoverConfirmationView";
-
-export default function HandoverPage() {
-  return (
-    <PortalShell requiredRole="recycler">
-      <HandoverConfirmationView />
-    </PortalShell>
-  );
+export default function HandoverRedirectPage() {
+  redirect("/recycler/handover");
 }

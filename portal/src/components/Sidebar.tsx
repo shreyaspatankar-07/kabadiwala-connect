@@ -33,15 +33,24 @@ export function getPortalNavItems(role: UserRole, t: Record<string, string>): Po
     return [
       {
         id: "citizen_dashboard",
-        href: "/",
-        label: t.citizenTabDashboard || "Citizen Portal",
+        href: "/citizen/dashboard",
+        label: t.citizenTabDashboard || "Citizen Dashboard",
         icon: LayoutDashboard,
+        matchPaths: ["/citizen", "/citizen/dashboard"],
       },
       {
         id: "book_pickup",
-        href: "/pickup",
+        href: "/citizen/pickup",
         label: t.citizenTabPickup || "Book Doorstep Pickup",
         icon: Truck,
+        matchPaths: ["/citizen/pickup", "/pickup"],
+      },
+      {
+        id: "citizen_pickups",
+        href: "/citizen/bookings",
+        label: t.citizenTabPickups || "My Bookings & Track",
+        icon: QrCode,
+        matchPaths: ["/citizen/bookings"],
       },
     ];
   }
@@ -85,33 +94,38 @@ export function getPortalNavItems(role: UserRole, t: Record<string, string>): Po
   return [
     {
       id: "dashboard",
-      href: "/dashboard",
+      href: "/recycler/dashboard",
       label: t.tabDashboard || "Dashboard",
       icon: LayoutDashboard,
+      matchPaths: ["/recycler/dashboard", "/dashboard"],
     },
     {
       id: "inbox",
-      href: "/matched-lots",
+      href: "/recycler/matched-lots",
       label: t.tabInbox || "Matched Lots",
       icon: Inbox,
+      matchPaths: ["/recycler/matched-lots", "/matched-lots"],
     },
     {
       id: "handover",
-      href: "/handover",
+      href: "/recycler/handover",
       label: t.tabHandover || "Handover Verification",
       icon: QrCode,
+      matchPaths: ["/recycler/handover", "/handover"],
     },
     {
       id: "downstream",
-      href: "/processing",
+      href: "/recycler/processing",
       label: t.tabDownstream || "Downstream Processing",
       icon: Truck,
+      matchPaths: ["/recycler/processing", "/processing"],
     },
     {
       id: "profile",
-      href: "/profile",
+      href: "/recycler/profile",
       label: t.tabProfile || "Profile & Rate Card",
       icon: FileBadge,
+      matchPaths: ["/recycler/profile", "/profile"],
     },
     {
       id: "audits",

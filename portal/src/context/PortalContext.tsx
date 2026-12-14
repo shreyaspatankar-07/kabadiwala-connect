@@ -21,8 +21,8 @@ export function PortalProvider({ children }: { children: React.ReactNode }) {
 
   const getDefaultRouteForRole = useCallback((role: UserRole): string => {
     if (role === "admin") return "/admin";
-    if (role === "public") return "/pickup";
-    return "/dashboard";
+    if (role === "public") return "/citizen/dashboard";
+    return "/recycler/dashboard";
   }, []);
 
   const consumeIntendedPath = useCallback((): string | null => {

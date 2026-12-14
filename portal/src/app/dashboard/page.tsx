@@ -1,13 +1,5 @@
-"use client";
+import { redirect } from "next/navigation";
 
-import React from "react";
-import { PortalShell } from "../../components/layout/PortalShell";
-import { RecyclerDashboardView } from "../../components/views/RecyclerDashboardView";
-
-export default function DashboardPage() {
-  return (
-    <PortalShell requiredRole="recycler">
-      <RecyclerDashboardView />
-    </PortalShell>
-  );
+export default function DashboardRedirectPage() {
+  redirect("/recycler/dashboard");
 }
