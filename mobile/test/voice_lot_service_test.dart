@@ -149,7 +149,8 @@ void main() {
       );
     });
 
-    test('retries once on 401 when tokenRefresher returns a new token', () async {
+    test('retries once on 401 when tokenRefresher returns a new token',
+        () async {
       int attempts = 0;
       final mockClient = MockClient((request) async {
         attempts++;
@@ -169,6 +170,7 @@ void main() {
             'requires_confirmation': true,
           }),
           200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
         );
       });
 
@@ -183,9 +185,12 @@ void main() {
       expect(res.validWeightKg, 5.0);
     });
 
-    test('throws SESSION_EXPIRED on 401/403 when unauthenticated or refresh fails', () async {
+    test(
+        'throws SESSION_EXPIRED on 401/403 when unauthenticated or refresh fails',
+        () async {
       final mockClient = MockClient((_) async {
-        return http.Response('{"error":{"code":"AUTH_INVALID_CREDENTIALS"}}', 401);
+        return http.Response(
+            '{"error":{"code":"AUTH_INVALID_CREDENTIALS"}}', 401);
       });
 
       final api = HttpVoiceLotApiClient(
@@ -197,7 +202,8 @@ void main() {
         throwsA(
           isA<VoiceApiException>()
               .having((e) => e.code, 'code', 'SESSION_EXPIRED')
-              .having((e) => e.message, 'message', 'Session expired — please log in again')
+              .having((e) => e.message, 'message',
+                  'Session expired — please log in again')
               .having((e) => e.statusCode, 'statusCode', 401),
         ),
       );

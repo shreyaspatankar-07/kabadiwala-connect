@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../../core/audio/audio_service.dart';
+import '../../core/auth/auth_token_service.dart';
 import '../../core/auth/session_service.dart';
 import '../../core/demo/demo_mode_service.dart';
 import '../../core/haptics/haptic_service.dart';
