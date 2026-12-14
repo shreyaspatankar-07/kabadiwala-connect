@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -12,6 +13,8 @@ import '../../core/hardware/scale_service.dart';
 import '../../core/haptics/haptic_service.dart';
 import '../../core/ml/material_classifier.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/voice/voice_lot_models.dart';
+import '../../core/voice/voice_lot_service.dart';
 import '../../data/local_database.dart';
 import '../../data/matching/offline_matching_engine.dart';
 import '../../data/models/lot_item_draft.dart';
@@ -25,6 +28,8 @@ import '../widgets/condition_chips.dart';
 import '../widgets/reference_weight_helper.dart';
 import '../widgets/speaker_button.dart';
 import '../widgets/value_estimate_card.dart';
+import '../widgets/voice_confirmation_card.dart';
+import '../widgets/voice_recording_sheet.dart';
 import 'best_buyers_screen.dart';
 import 'safety_card_detail_screen.dart';
 
@@ -49,6 +54,9 @@ class AddLotScreen extends StatefulWidget {
     this.initialAddress,
     this.initialWeightKg,
     this.showAppBar = true,
+    this.voicePermissionGateway,
+    this.voiceAudioRecorder,
+    this.voiceApiClient,
   });
 
   final AudioFeedbackService audioService;
@@ -69,6 +77,9 @@ class AddLotScreen extends StatefulWidget {
   final String? initialAddress;
   final double? initialWeightKg;
   final bool showAppBar;
+  final VoicePermissionGateway? voicePermissionGateway;
+  final VoiceAudioRecorder? voiceAudioRecorder;
+  final VoiceLotApiClient? voiceApiClient;
 
   @override
   State<AddLotScreen> createState() => _AddLotScreenState();
@@ -116,6 +127,22 @@ class _AddLotScreenState extends State<AddLotScreen> {
 
   bool _isRefreshingLocation = false;
   bool _isSavingLot = false;
+
+  // Hybrid Voice-First Intake & Revision Guards
+  late VoicePermissionGateway _voicePermissionGateway;
+  late VoiceAudioRecorder _voiceAudioRecorder;
+  late VoiceLotApiClient _voiceApiClient;
+  int _categoryRevision = 0;
+  int _weightRevision = 0;
+  int _voiceRequestGeneration = 0;
+  int _edgeAiRequestGeneration = 0;
+  String? _edgeAiSuggestedCategory;
+  String? _voiceSuggestedCategory;
+  VoiceIntakePhase _voicePhase = VoiceIntakePhase.idle;
+  VoiceLotParseResult? _voiceResult;
+  bool _voiceConfirmed = false;
+  String? _voiceBannerMessage;
+  bool _voiceBannerPermanentDenial = false;
 
   @override
   void initState() {
@@ -174,6 +201,11 @@ class _AddLotScreenState extends State<AddLotScreen> {
     _locationService = widget.locationService ?? const LocationService();
     _scaleService = widget.scaleService ??
         (_isTestEnvironment ? StubBluetoothScaleService() : BleScaleService());
+    _voicePermissionGateway =
+        widget.voicePermissionGateway ?? PermissionHandlerVoiceGateway();
+    _voiceAudioRecorder =
+        widget.voiceAudioRecorder ?? RecordVoiceAudioRecorder();
+    _voiceApiClient = widget.voiceApiClient ?? HttpVoiceLotApiClient();
     _manualWeightController = TextEditingController(text: _weightInputString);
 
     _scaleStatus = _scaleService.currentStatus;
@@ -212,6 +244,10 @@ class _AddLotScreenState extends State<AddLotScreen> {
 
   @override
   void dispose() {
+    _invalidatePendingVoiceRequests();
+    if (widget.voiceAudioRecorder == null) {
+      unawaited(_voiceAudioRecorder.dispose());
+    }
     _scaleWeightSubscription?.cancel();
     _scaleStatusSubscription?.cancel();
     _priceSubscription?.cancel();
@@ -498,16 +534,21 @@ class _AddLotScreenState extends State<AddLotScreen> {
     unawaited(widget.audioService
         .speakPrompt('photoCaptured', localeOverride: widget.locale));
 
+    final catRevAtStart = _categoryRevision;
+    final edgeGen = ++_edgeAiRequestGeneration;
     final top3 = await _classifier.predictTop3(
       imageBytes: newlyProcessed.first.bytes,
     );
 
-    if (mounted && top3.isNotEmpty) {
+    if (mounted && top3.isNotEmpty && edgeGen == _edgeAiRequestGeneration) {
+      final predictedTop = top3.first;
       setState(() {
         _predictedCategories = top3;
-        final predictedTop = top3.first;
-        _selectedCategory = predictedTop.categoryId;
-        _updateSubcategoryForCategory(_selectedCategory);
+        _edgeAiSuggestedCategory = predictedTop.categoryId;
+        if (catRevAtStart == _categoryRevision && !_voiceConfirmed) {
+          _selectedCategory = predictedTop.categoryId;
+          _updateSubcategoryForCategory(_selectedCategory);
+        }
       });
     }
   }
@@ -547,6 +588,8 @@ class _AddLotScreenState extends State<AddLotScreen> {
       } else if (_weightInputString.length < 7) {
         _weightInputString += digit;
       }
+      _weightRevision++;
+      _voiceConfirmed = false;
       _manualWeightController.text = _weightInputString;
     });
   }
@@ -559,6 +602,8 @@ class _AddLotScreenState extends State<AddLotScreen> {
       } else {
         _weightInputString = '0';
       }
+      _weightRevision++;
+      _voiceConfirmed = false;
       _manualWeightController.text = _weightInputString;
     });
   }
@@ -771,8 +816,14 @@ class _AddLotScreenState extends State<AddLotScreen> {
           ),
         );
 
+        _invalidatePendingVoiceRequests();
         setState(() {
           _draftItems.clear();
+          _voiceResult = null;
+          _voiceConfirmed = false;
+          _voiceBannerMessage = null;
+          _voiceSuggestedCategory = null;
+          _voicePhase = VoiceIntakePhase.idle;
           _currentPhotos.clear();
           _weightInputString = '0';
         });
@@ -822,6 +873,9 @@ class _AddLotScreenState extends State<AddLotScreen> {
               onRemovePhoto: _handleRemovePhoto,
               locale: locale,
             ),
+            const SizedBox(height: 12),
+            _buildDualIntakeButtons(locale),
+            _buildVoiceStatusArea(locale),
             const SizedBox(height: 14),
             _buildGeotagSection(locale),
             const SizedBox(height: 18),
@@ -1095,6 +1149,8 @@ class _AddLotScreenState extends State<AddLotScreen> {
                   minHeight: 80,
                   onTap: () {
                     setState(() {
+                      _categoryRevision++;
+                      _voiceConfirmed = false;
                       _selectedCategory = pred.categoryId;
                       _updateSubcategoryForCategory(_selectedCategory);
                     });
@@ -1124,6 +1180,8 @@ class _AddLotScreenState extends State<AddLotScreen> {
                   onSelected: (val) {
                     if (val) {
                       setState(() {
+                        _categoryRevision++;
+                        _voiceConfirmed = false;
                         _selectedCategory = id;
                         _updateSubcategoryForCategory(id);
                       });
@@ -1545,6 +1603,8 @@ class _AddLotScreenState extends State<AddLotScreen> {
             ),
             onChanged: (val) {
               setState(() {
+                _weightRevision++;
+                _voiceConfirmed = false;
                 _weightInputString = val.trim().isEmpty ? '0' : val.trim();
               });
             },
@@ -1554,6 +1614,8 @@ class _AddLotScreenState extends State<AddLotScreen> {
             category: _selectedCategory,
             onWeightSelected: (w) {
               setState(() {
+                _weightRevision++;
+                _voiceConfirmed = false;
                 _weightUnit = 'kg';
                 _weightInputString =
                     w.toStringAsFixed(w.truncateToDouble() == w ? 0 : 1);
@@ -1639,5 +1701,445 @@ class _AddLotScreenState extends State<AddLotScreen> {
         ),
       ],
     );
+  }
+
+  void _invalidatePendingVoiceRequests() {
+    _voiceRequestGeneration++;
+    _voiceApiClient.cancelActiveRequest();
+    if (_voicePhase == VoiceIntakePhase.processing) {
+      _voicePhase = VoiceIntakePhase.idle;
+    }
+  }
+
+  Future<void> _handleVoiceIntakeTap() async {
+    if (_voicePhase == VoiceIntakePhase.requestingPermission ||
+        _voicePhase == VoiceIntakePhase.recording) {
+      return;
+    }
+
+    await HapticService.selectionClick();
+    // Stop any active TTS before recording
+    try {
+      await widget.audioService.stop();
+    } catch (_) {}
+
+    setState(() {
+      _voicePhase = VoiceIntakePhase.requestingPermission;
+      _voiceBannerMessage = null;
+      _voiceBannerPermanentDenial = false;
+    });
+
+    final perm = await _voicePermissionGateway.requestMicrophonePermission();
+    if (!mounted) return;
+
+    if (perm != VoicePermissionStatus.granted) {
+      final isPermanent = perm == VoicePermissionStatus.permanentlyDenied;
+      setState(() {
+        _voicePhase = VoiceIntakePhase.error;
+        _voiceBannerPermanentDenial = isPermanent;
+        _voiceBannerMessage = VoiceLocalization.permissionDeniedText(
+          widget.locale,
+          permanent: isPermanent,
+        );
+      });
+      return;
+    }
+
+    final outputPath = await createTempVoiceRecordingPath();
+    if (!mounted) {
+      await deleteTempVoiceFile(outputPath);
+      return;
+    }
+
+    setState(() {
+      _voicePhase = VoiceIntakePhase.recording;
+    });
+
+    final recordedPath = await showModalBottomSheet<String?>(
+      context: context,
+      isDismissible: false,
+      enableDrag: false,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (_) => VoiceRecordingSheet(
+        recorder: _voiceAudioRecorder,
+        outputPath: outputPath,
+        locale: widget.locale,
+      ),
+    );
+
+    if (!mounted) {
+      await deleteTempVoiceFile(recordedPath ?? outputPath);
+      return;
+    }
+
+    if (recordedPath == null || recordedPath.isEmpty) {
+      await deleteTempVoiceFile(outputPath);
+      setState(() {
+        _voicePhase = VoiceIntakePhase.idle;
+      });
+      return;
+    }
+
+    await _uploadAndParseVoiceFile(recordedPath);
+  }
+
+  Future<void> _uploadAndParseVoiceFile(String filePath) async {
+    final generation = ++_voiceRequestGeneration;
+    final catRevAtStart = _categoryRevision;
+    final weightRevAtStart = _weightRevision;
+
+    setState(() {
+      _voicePhase = VoiceIntakePhase.processing;
+      _voiceBannerMessage = null;
+      _voiceBannerPermanentDenial = false;
+    });
+
+    try {
+      final result = await _voiceApiClient
+          .parseLotAudio(
+            audioFile: File(filePath),
+            lang: 'auto',
+          )
+          .timeout(HttpVoiceLotApiClient.requestDeadline);
+
+      if (!mounted || generation != _voiceRequestGeneration) {
+        return;
+      }
+
+      _applyVoiceResult(
+        result: result,
+        catRevAtStart: catRevAtStart,
+        weightRevAtStart: weightRevAtStart,
+      );
+    } catch (_) {
+      if (!mounted || generation != _voiceRequestGeneration) {
+        return;
+      }
+      setState(() {
+        _voicePhase = VoiceIntakePhase.error;
+        _voiceBannerPermanentDenial = false;
+        _voiceBannerMessage =
+            VoiceLocalization.unavailableBannerText(widget.locale);
+      });
+    } finally {
+      await deleteTempVoiceFile(filePath);
+    }
+  }
+
+  void _applyVoiceResult({
+    required VoiceLotParseResult result,
+    required int catRevAtStart,
+    required int weightRevAtStart,
+  }) {
+    final normalizedCat = result.normalizedCategory;
+    final validWeight = result.validWeightKg;
+
+    String? spokenCategory;
+    double? spokenWeight;
+
+    setState(() {
+      _voicePhase = VoiceIntakePhase.result;
+      _voiceResult = result;
+      _voiceConfirmed = false;
+      _voiceBannerMessage = null;
+      _voiceSuggestedCategory = normalizedCat;
+
+      final hasEdgeConflict = normalizedCat != null &&
+          _edgeAiSuggestedCategory != null &&
+          _edgeAiSuggestedCategory != normalizedCat;
+
+      if (normalizedCat != null && catRevAtStart == _categoryRevision) {
+        if (!hasEdgeConflict) {
+          _selectedCategory = normalizedCat;
+          _updateSubcategoryForCategory(normalizedCat);
+          _categoryRevision++;
+          spokenCategory = normalizedCat;
+        }
+      }
+
+      if (validWeight != null && weightRevAtStart == _weightRevision) {
+        _weightUnit = 'kg';
+        _weightInputString = validWeight.truncateToDouble() == validWeight
+            ? validWeight.toStringAsFixed(0)
+            : validWeight.toStringAsFixed(2);
+        _manualWeightController.text = _weightInputString;
+        _weightRevision++;
+        spokenWeight = validWeight;
+      }
+    });
+
+    if (spokenCategory != null || spokenWeight != null) {
+      unawaited(_speakVoiceConfirmation(
+        category: spokenCategory,
+        weightKg: spokenWeight,
+      ));
+    }
+  }
+
+  Future<void> _speakVoiceConfirmation({
+    String? category,
+    double? weightKg,
+  }) async {
+    final text = VoiceLocalization.buildTtsConfirmation(
+      locale: widget.locale,
+      resolvedCategory: category,
+      resolvedWeightKg: weightKg,
+    );
+    if (text.isEmpty) return;
+    try {
+      await widget.audioService.speakCustomText(
+        text,
+        localeOverride: widget.locale,
+      );
+    } catch (_) {
+      // Never block lot intake if TTS or language pack fails
+    }
+  }
+
+  Widget _buildDualIntakeButtons(String locale) {
+    final isProcessing = _voicePhase == VoiceIntakePhase.processing;
+    return Row(
+      children: [
+        Expanded(
+          child: SizedBox(
+            height: 56,
+            child: OutlinedButton.icon(
+              key: const Key('btn_scan_edge_ai'),
+              onPressed: _handleCapturePhoto,
+              style: OutlinedButton.styleFrom(
+                side: const BorderSide(color: AppTheme.greenGoEarn, width: 2),
+                backgroundColor: Colors.white,
+                foregroundColor: AppTheme.greenGoEarn,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                ),
+              ),
+              icon: const Icon(Icons.document_scanner_rounded, size: 22),
+              label: Text(
+                VoiceLocalization.scanWithEdgeAiLabel(locale),
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: SizedBox(
+            height: 56,
+            child: ElevatedButton.icon(
+              key: const Key('btn_speak_to_fill'),
+              onPressed: isProcessing ? null : _handleVoiceIntakeTap,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF0284C7),
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                ),
+              ),
+              icon: const Icon(Icons.mic_rounded, size: 22),
+              label: Text(
+                VoiceLocalization.speakToFillLabel(locale),
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildVoiceStatusArea(String locale) {
+    if (_voicePhase == VoiceIntakePhase.processing) {
+      return Padding(
+        key: const Key('voice_inline_processing'),
+        padding: const EdgeInsets.only(top: 12),
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: const Color(0xFFE0F2FE),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: const Color(0xFF38BDF8)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2.5,
+                      color: Color(0xFF0284C7),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      VoiceLocalization.processingLabel(locale),
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w800,
+                        color: Color(0xFF0369A1),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              const LinearProgressIndicator(
+                color: Color(0xFF0284C7),
+                backgroundColor: Colors.white,
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    if (_voiceBannerMessage != null) {
+      return Padding(
+        key: const Key('voice_error_banner'),
+        padding: const EdgeInsets.only(top: 12),
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: const Color(0xFFFEF3C7),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: const Color(0xFFF59E0B), width: 1.5),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(
+                    Icons.info_outline_rounded,
+                    color: Color(0xFFB45309),
+                    size: 22,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      _voiceBannerMessage!,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF92400E),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  if (_voiceBannerPermanentDenial)
+                    TextButton(
+                      onPressed: () {
+                        unawaited(_voicePermissionGateway.openAppSettingsPage());
+                      },
+                      child: Text(
+                        locale == 'en' ? 'Open Settings' : 'सेटिंग्ज उघडा',
+                        style: const TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                  TextButton(
+                    key: const Key('btn_voice_manual_dismiss'),
+                    onPressed: () {
+                      setState(() {
+                        _voiceBannerMessage = null;
+                        _voicePhase = VoiceIntakePhase.idle;
+                      });
+                    },
+                    child: Text(
+                      locale == 'en'
+                          ? 'Enter Manually'
+                          : (locale == 'hi' ? 'मैन्युअल भरें' : 'हाताने भरा'),
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  ElevatedButton(
+                    key: const Key('btn_voice_retry'),
+                    onPressed: _handleVoiceIntakeTap,
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF0284C7),
+                      foregroundColor: Colors.white,
+                    ),
+                    child: Text(
+                      locale == 'en'
+                          ? 'Retry'
+                          : (locale == 'hi' ? 'पुनः प्रयास' : 'पुन्हा प्रयत्न करा'),
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    if (_voiceResult != null) {
+      final hasConflict = _edgeAiSuggestedCategory != null &&
+          _voiceSuggestedCategory != null &&
+          _edgeAiSuggestedCategory != _voiceSuggestedCategory;
+
+      return Padding(
+        padding: const EdgeInsets.only(top: 12),
+        child: VoiceConfirmationCard(
+          locale: locale,
+          transcript: _voiceResult!.transcript,
+          displayCategory: _voiceResult!.normalizedCategory != null || !hasConflict
+              ? _selectedCategory
+              : null,
+          displayWeightKg: _currentWeightKg > 0 ? _currentWeightKg : null,
+          estimatedPayoutInr: _currentEstimatedValue,
+          isConfirmed: _voiceConfirmed,
+          clarificationPrompt: _voiceResult!.clarificationPrompt,
+          edgeAiConflictCategory: hasConflict ? _edgeAiSuggestedCategory : null,
+          voiceConflictCategory: hasConflict ? _voiceSuggestedCategory : null,
+          onSelectConflictCategory: (chosen) {
+            setState(() {
+              _categoryRevision++;
+              _selectedCategory = chosen;
+              _updateSubcategoryForCategory(chosen);
+              _edgeAiSuggestedCategory = chosen;
+              _voiceSuggestedCategory = chosen;
+              _voiceConfirmed = false;
+            });
+          },
+          onConfirm: () {
+            setState(() {
+              _voiceConfirmed = true;
+            });
+            HapticService.selectionClick();
+          },
+          onSpeakAgain: _handleVoiceIntakeTap,
+          onReplayAudio: () {
+            unawaited(_speakVoiceConfirmation(
+              category: _selectedCategory,
+              weightKg: _currentWeightKg > 0 ? _currentWeightKg : null,
+            ));
+          },
+        ),
+      );
+    }
+
+    return const SizedBox.shrink();
   }
 }
