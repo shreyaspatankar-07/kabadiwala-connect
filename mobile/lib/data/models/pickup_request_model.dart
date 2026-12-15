@@ -14,6 +14,9 @@ class PickupRequestDto {
   final String? customerName;
   final String? weightCategory;
   final String? preferredTimeSlot;
+
+  /// Citizen's optional "What items are you selling?" note.
+  final String? notes;
   final DateTime createdAt;
 
   const PickupRequestDto({
@@ -31,6 +34,7 @@ class PickupRequestDto {
     this.customerName,
     this.weightCategory,
     this.preferredTimeSlot,
+    this.notes,
     required this.createdAt,
   });
 
@@ -61,8 +65,8 @@ class PickupRequestDto {
           json['address_text']?.toString() ?? json['addressText']?.toString(),
       latitude: _toDouble(json['latitude']) ?? _toDouble(json['lat']) ?? 0.0,
       longitude: _toDouble(json['longitude']) ?? _toDouble(json['lng']) ?? 0.0,
-      estimatedDistanceKm:
-          _toDouble(json['estimated_distance_km']) ?? _toDouble(json['distance_km']),
+      estimatedDistanceKm: _toDouble(json['estimated_distance_km']) ??
+          _toDouble(json['distance_km']),
       assignedCollectorId: json['assigned_collector_id']?.toString(),
       citizenPhone:
           json['citizen_phone']?.toString() ?? json['phone']?.toString(),
@@ -72,6 +76,9 @@ class PickupRequestDto {
           json['weightCategory']?.toString(),
       preferredTimeSlot: json['preferred_time_slot']?.toString() ??
           json['timeSlot']?.toString(),
+      notes: json['notes']?.toString() ??
+          json['items_note']?.toString() ??
+          json['itemsNote']?.toString(),
       createdAt: json['created_at'] != null
           ? DateTime.tryParse(json['created_at'].toString()) ?? DateTime.now()
           : DateTime.now(),

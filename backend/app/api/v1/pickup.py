@@ -63,6 +63,7 @@ def _build_pickup_response(
         address_text=req.address_text,
         weight_category=req.weight_category,
         preferred_time_slot=req.preferred_time_slot,
+        notes=req.notes,
         latitude=lat,
         longitude=lng,
         lat=lat,
@@ -130,6 +131,7 @@ async def create_pickup_request(
         photo_urls=list(payload.photos or []),
         weight_category=payload.weight_category,
         preferred_time_slot=payload.preferred_time_slot,
+        notes=(payload.notes or "").strip() or None,
         status=PickupStatus.CREATED,
     )
 

@@ -36,7 +36,7 @@ class AppDatabase extends _$AppDatabase {
   }
 
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 4;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -45,13 +45,20 @@ class AppDatabase extends _$AppDatabase {
         },
         onUpgrade: (Migrator m, int from, int to) async {
           if (from < 2) {
-            await m.addColumn(localTransactions, localTransactions.handoverCode);
+            await m.addColumn(
+                localTransactions, localTransactions.handoverCode);
             await m.addColumn(localTransactions, localTransactions.qrPayload);
-            await m.addColumn(localTransactions, localTransactions.collectorConfirmed);
-            await m.addColumn(localTransactions, localTransactions.recyclerConfirmed);
+            await m.addColumn(
+                localTransactions, localTransactions.collectorConfirmed);
+            await m.addColumn(
+                localTransactions, localTransactions.recyclerConfirmed);
           }
           if (from < 3) {
             await m.createTable(collectedPickups);
+          }
+          if (from < 4) {
+            await m.addColumn(collectedPickups, collectedPickups.notes);
+            await m.addColumn(localTransactions, localTransactions.notes);
           }
         },
       );
@@ -66,12 +73,16 @@ class AppDatabase extends _$AppDatabase {
 
   /// Stream all local lots across the device
   Stream<List<LocalTransaction>> watchAllLots() {
-    return (select(localTransactions)..orderBy([(t) => OrderingTerm.desc(t.createdAt)])).watch();
+    return (select(localTransactions)
+          ..orderBy([(t) => OrderingTerm.desc(t.createdAt)]))
+        .watch();
   }
 
   /// Stream all cached prices ordered by recorded time
   Stream<List<CachedPrice>> watchCachedPrices() {
-    return (select(cachedPrices)..orderBy([(p) => OrderingTerm.desc(p.recordedAt)])).watch();
+    return (select(cachedPrices)
+          ..orderBy([(p) => OrderingTerm.desc(p.recordedAt)]))
+        .watch();
   }
 
   /// Stream local ledger entries for a collector

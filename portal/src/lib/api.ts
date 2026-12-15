@@ -652,6 +652,8 @@ export interface CitizenPickupPayload {
   otp?: string;
   weight_category?: string;
   preferred_time_slot?: string;
+  /** Optional free-text description of the items the citizen is selling. */
+  notes?: string;
 }
 
 export interface CitizenPickupResponse {
@@ -664,6 +666,7 @@ export interface CitizenPickupResponse {
   address_text?: string;
   weight_category?: string | null;
   preferred_time_slot?: string | null;
+  notes?: string | null;
   latitude: number;
   longitude: number;
   estimated_distance_km?: number;

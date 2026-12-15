@@ -295,6 +295,40 @@ class PickupAlertDialog extends StatelessWidget {
                 ),
                 const SizedBox(height: 12),
               ],
+              if (pickup.notes != null && pickup.notes!.trim().isNotEmpty) ...[
+                Container(
+                  key: const Key('pickup_alert_items_note'),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFEFF6FF),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: const Color(0xFF93C5FD)),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.inventory_2_rounded,
+                          size: 18, color: Color(0xFF1E40AF)),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          locale == 'mr'
+                              ? 'वस्तू: ${pickup.notes!.trim()}'
+                              : (locale == 'hi'
+                                  ? 'सामान: ${pickup.notes!.trim()}'
+                                  : 'Items: ${pickup.notes!.trim()}'),
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w800,
+                            color: Color(0xFF1E40AF),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+              ],
               Row(
                 children: [
                   Icon(Icons.person, size: 18, color: Colors.grey.shade700),

@@ -38,8 +38,9 @@ class PickupDispatchState {
     return PickupDispatchState(
       nearbyPickups: nearbyPickups ?? this.nearbyPickups,
       activePickup: activePickup ?? this.activePickup,
-      latestNewPickup:
-          clearLatestNewPickup ? null : (latestNewPickup ?? this.latestNewPickup),
+      latestNewPickup: clearLatestNewPickup
+          ? null
+          : (latestNewPickup ?? this.latestNewPickup),
       isLoading: isLoading ?? this.isLoading,
       errorMessage: errorMessage,
       dismissedPickupIds: dismissedPickupIds ?? this.dismissedPickupIds,
@@ -85,7 +86,8 @@ class PickupDispatchNotifier extends StateNotifier<PickupDispatchState> {
     if (cleaned.isEmpty) return;
     _knownPickupIds.addAll(cleaned);
     final updated = {...state.dismissedPickupIds, ...cleaned};
-    state = state.copyWith(dismissedPickupIds: updated, clearLatestNewPickup: true);
+    state =
+        state.copyWith(dismissedPickupIds: updated, clearLatestNewPickup: true);
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setStringList(_handledPrefsKey, updated.toList());
@@ -94,7 +96,8 @@ class PickupDispatchNotifier extends StateNotifier<PickupDispatchState> {
 
   bool _isHandled(PickupRequestDto p) {
     if (state.dismissedPickupIds.contains(p.id)) return true;
-    if (p.publicCode.isNotEmpty && state.dismissedPickupIds.contains(p.publicCode)) {
+    if (p.publicCode.isNotEmpty &&
+        state.dismissedPickupIds.contains(p.publicCode)) {
       return true;
     }
     if (state.activePickup?.id == p.id) return true;
@@ -146,8 +149,8 @@ class PickupDispatchNotifier extends StateNotifier<PickupDispatchState> {
             }
 
             if (newlyDiscovered != null && playAudioAlert) {
-              final distStr =
-                  (newlyDiscovered.estimatedDistanceKm ?? 1.5).toStringAsFixed(1);
+              final distStr = (newlyDiscovered.estimatedDistanceKm ?? 1.5)
+                  .toStringAsFixed(1);
               final areaStr = newlyDiscovered.addressText ?? '';
               final prompt =
                   'नवीन घरपोच पिकअप विनंती आली आहे — $distStr किमी दूर $areaStr';
@@ -225,6 +228,7 @@ class PickupDispatchNotifier extends StateNotifier<PickupDispatchState> {
         citizenPhone: pickup.citizenPhone,
         customerName: pickup.customerName,
         weightCategory: pickup.weightCategory,
+        notes: pickup.notes,
         preferredTimeSlot: pickup.preferredTimeSlot,
         createdAt: pickup.createdAt,
       ),
@@ -248,7 +252,8 @@ class PickupDispatchNotifier extends StateNotifier<PickupDispatchState> {
       try {
         final headers = await SessionService.getAuthHeaders();
         await _client
-            .post(Uri.parse('$base/pickup/${pickup.id}/decline'), headers: headers)
+            .post(Uri.parse('$base/pickup/${pickup.id}/decline'),
+                headers: headers)
             .timeout(const Duration(seconds: 8));
         break;
       } catch (_) {}
@@ -312,6 +317,7 @@ class PickupDispatchNotifier extends StateNotifier<PickupDispatchState> {
           citizenPhone: state.activePickup!.citizenPhone,
           customerName: state.activePickup!.customerName,
           weightCategory: state.activePickup!.weightCategory,
+          notes: state.activePickup!.notes,
           preferredTimeSlot: state.activePickup!.preferredTimeSlot,
           createdAt: state.activePickup!.createdAt,
         ),

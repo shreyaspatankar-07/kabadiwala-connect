@@ -10,7 +10,8 @@ import '../local_database.dart';
 import '../models/lot_item_draft.dart';
 
 class LotRepository {
-  LotRepository(this._db, {String? apiBaseUrl}) : apiBaseUrl = apiBaseUrl ?? AppConfig.apiBaseUrl;
+  LotRepository(this._db, {String? apiBaseUrl})
+      : apiBaseUrl = apiBaseUrl ?? AppConfig.apiBaseUrl;
 
   final AppDatabase _db;
   AppDatabase get db => _db;
@@ -32,10 +33,12 @@ class LotRepository {
     List<LotItemDraft>? items,
     String? subCategory,
     String? condition,
+    String? notes,
   }) async {
     final clientUuid = _uuid.v4();
     final now = DateTime.now();
-    final dateSuffix = '${now.year.toString().substring(2)}${now.month.toString().padLeft(2, '0')}';
+    final dateSuffix =
+        '${now.year.toString().substring(2)}${now.month.toString().padLeft(2, '0')}';
     final randomSuffix = clientUuid.substring(0, 5).toUpperCase();
     final lotId = 'KC-MH-$dateSuffix-$randomSuffix';
 
@@ -52,11 +55,13 @@ class LotRepository {
       paymentStatus: const Value('pending'),
       transactionStatus: const Value('draft'),
       isSynced: const Value(false),
+      notes: Value(notes),
     );
 
     await _db.into(_db.localTransactions).insert(entry);
 
-    final resolvedPhotoHashes = photoHashes ?? (photoHash != null ? [photoHash] : <String>[]);
+    final resolvedPhotoHashes =
+        photoHashes ?? (photoHash != null ? [photoHash] : <String>[]);
     final itemsPayload = items?.map((i) => i.toJson()).toList() ??
         [
           {
@@ -86,6 +91,7 @@ class LotRepository {
       'longitude': longitude,
       'photo_hashes': resolvedPhotoHashes,
       'items': itemsPayload,
+      if (notes != null && notes.trim().isNotEmpty) 'notes': notes.trim(),
       'created_at': now.toIso8601String(),
     };
 
@@ -106,11 +112,13 @@ class LotRepository {
     // Fire non-blocking immediate live sync push
     unawaited(_tryLiveServerPush(clientUuid, queuePayloadMap));
 
-    return (await (_db.select(_db.localTransactions)..where((t) => t.lotId.equals(lotId)))
+    return (await (_db.select(_db.localTransactions)
+          ..where((t) => t.lotId.equals(lotId)))
         .getSingle());
   }
 
-  Future<void> _tryLiveServerPush(String clientUuid, Map<String, dynamic> payload) async {
+  Future<void> _tryLiveServerPush(
+      String clientUuid, Map<String, dynamic> payload) async {
     final urlsToTry = [
       apiBaseUrl,
       ...AppConfig.candidateUrls,
@@ -118,7 +126,8 @@ class LotRepository {
 
     for (final base in urlsToTry.toSet()) {
       try {
-        debugPrint('[LotRepository] Live push attempt → $base/lots (client_lot_id=$clientUuid)');
+        debugPrint(
+            '[LotRepository] Live push attempt → $base/lots (client_lot_id=$clientUuid)');
         // Send complete payload matching what the sync queue also sends.
         // The LotCreate schema accepts all these field names via AliasChoices.
         final lotBody = jsonEncode({
@@ -144,12 +153,16 @@ class LotRepository {
             )
             .timeout(const Duration(seconds: 15));
 
-        debugPrint('[LotRepository] Live push → $base status=${response.statusCode}');
+        debugPrint(
+            '[LotRepository] Live push → $base status=${response.statusCode}');
 
         if (response.statusCode == 200 || response.statusCode == 201) {
-          debugPrint('[LotRepository] Live sync succeeded → $base lot=$clientUuid');
-          await (_db.update(_db.syncQueueEntries)..where((e) => e.clientTxId.equals(clientUuid)))
-              .write(const SyncQueueEntriesCompanion(status: Value('completed')));
+          debugPrint(
+              '[LotRepository] Live sync succeeded → $base lot=$clientUuid');
+          await (_db.update(_db.syncQueueEntries)
+                ..where((e) => e.clientTxId.equals(clientUuid)))
+              .write(
+                  const SyncQueueEntriesCompanion(status: Value('completed')));
 
           await (_db.update(_db.localTransactions)
                 ..where((t) => t.clientLotUuid.equals(clientUuid)))
@@ -167,7 +180,8 @@ class LotRepository {
         debugPrint('[LotRepository] Live push to $base failed (offline?): $e');
       }
     }
-    debugPrint('[LotRepository] Live push exhausted all URLs; queued for background sync');
+    debugPrint(
+        '[LotRepository] Live push exhausted all URLs; queued for background sync');
   }
 
   /// Watch local lots for collector
@@ -186,7 +200,8 @@ class LotRepository {
             ..orderBy([(t) => OrderingTerm.desc(t.createdAt)]))
           .get();
     }
-    return (_db.select(_db.localTransactions)..orderBy([(t) => OrderingTerm.desc(t.createdAt)]))
+    return (_db.select(_db.localTransactions)
+          ..orderBy([(t) => OrderingTerm.desc(t.createdAt)]))
         .get();
   }
 

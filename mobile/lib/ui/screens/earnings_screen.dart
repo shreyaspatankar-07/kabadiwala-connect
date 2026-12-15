@@ -1068,6 +1068,27 @@ class _EarningsScreenState extends State<EarningsScreen> {
               style: const TextStyle(fontSize: 12, color: AppTheme.textMuted),
             ),
           ],
+          if (pickup.notes != null && pickup.notes!.trim().isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Container(
+              key: Key('collected_pickup_notes_${pickup.id}'),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              decoration: BoxDecoration(
+                color: const Color(0xFFEFF6FF),
+                borderRadius: BorderRadius.circular(9),
+                border: Border.all(color: const Color(0xFF93C5FD)),
+              ),
+              child: Text(
+                '${isMr ? 'वस्तू' : (isHi ? 'सामान' : 'Items')}: '
+                '${pickup.notes!.trim()}',
+                style: const TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: Color(0xFF1E40AF),
+                ),
+              ),
+            ),
+          ],
           const SizedBox(height: 6),
           Text(
             '${_getCategoryDisplayName(pickup.primaryCategory)}'

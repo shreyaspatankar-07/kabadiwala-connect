@@ -2320,6 +2320,11 @@ class $LocalTransactionsTable extends LocalTransactions
   late final GeneratedColumn<DateTime> syncedAt = GeneratedColumn<DateTime>(
       'synced_at', aliasedName, true,
       type: DriftSqlType.dateTime, requiredDuringInsert: false);
+  static const VerificationMeta _notesMeta = const VerificationMeta('notes');
+  @override
+  late final GeneratedColumn<String> notes = GeneratedColumn<String>(
+      'notes', aliasedName, true,
+      type: DriftSqlType.string, requiredDuringInsert: false);
   @override
   List<GeneratedColumn> get $columns => [
         lotId,
@@ -2345,7 +2350,8 @@ class $LocalTransactionsTable extends LocalTransactions
         anomalyFlag,
         anomalyReason,
         isSynced,
-        syncedAt
+        syncedAt,
+        notes
       ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -2505,6 +2511,10 @@ class $LocalTransactionsTable extends LocalTransactions
       context.handle(_syncedAtMeta,
           syncedAt.isAcceptableOrUnknown(data['synced_at']!, _syncedAtMeta));
     }
+    if (data.containsKey('notes')) {
+      context.handle(
+          _notesMeta, notes.isAcceptableOrUnknown(data['notes']!, _notesMeta));
+    }
     return context;
   }
 
@@ -2562,6 +2572,8 @@ class $LocalTransactionsTable extends LocalTransactions
           .read(DriftSqlType.bool, data['${effectivePrefix}is_synced'])!,
       syncedAt: attachedDatabase.typeMapping
           .read(DriftSqlType.dateTime, data['${effectivePrefix}synced_at']),
+      notes: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}notes']),
     );
   }
 
@@ -2597,6 +2609,9 @@ class LocalTransaction extends DataClass
   final String? anomalyReason;
   final bool isSynced;
   final DateTime? syncedAt;
+
+  /// Combined manifest of every pickup bundled into this lot (nullable).
+  final String? notes;
   const LocalTransaction(
       {required this.lotId,
       required this.clientLotUuid,
@@ -2621,7 +2636,8 @@ class LocalTransaction extends DataClass
       required this.anomalyFlag,
       this.anomalyReason,
       required this.isSynced,
-      this.syncedAt});
+      this.syncedAt,
+      this.notes});
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
     final map = <String, Expression>{};
@@ -2666,6 +2682,9 @@ class LocalTransaction extends DataClass
     map['is_synced'] = Variable<bool>(isSynced);
     if (!nullToAbsent || syncedAt != null) {
       map['synced_at'] = Variable<DateTime>(syncedAt);
+    }
+    if (!nullToAbsent || notes != null) {
+      map['notes'] = Variable<String>(notes);
     }
     return map;
   }
@@ -2714,6 +2733,8 @@ class LocalTransaction extends DataClass
       syncedAt: syncedAt == null && nullToAbsent
           ? const Value.absent()
           : Value(syncedAt),
+      notes:
+          notes == null && nullToAbsent ? const Value.absent() : Value(notes),
     );
   }
 
@@ -2745,6 +2766,7 @@ class LocalTransaction extends DataClass
       anomalyReason: serializer.fromJson<String?>(json['anomalyReason']),
       isSynced: serializer.fromJson<bool>(json['isSynced']),
       syncedAt: serializer.fromJson<DateTime?>(json['syncedAt']),
+      notes: serializer.fromJson<String?>(json['notes']),
     );
   }
   @override
@@ -2775,6 +2797,7 @@ class LocalTransaction extends DataClass
       'anomalyReason': serializer.toJson<String?>(anomalyReason),
       'isSynced': serializer.toJson<bool>(isSynced),
       'syncedAt': serializer.toJson<DateTime?>(syncedAt),
+      'notes': serializer.toJson<String?>(notes),
     };
   }
 
@@ -2802,7 +2825,8 @@ class LocalTransaction extends DataClass
           bool? anomalyFlag,
           Value<String?> anomalyReason = const Value.absent(),
           bool? isSynced,
-          Value<DateTime?> syncedAt = const Value.absent()}) =>
+          Value<DateTime?> syncedAt = const Value.absent(),
+          Value<String?> notes = const Value.absent()}) =>
       LocalTransaction(
         lotId: lotId ?? this.lotId,
         clientLotUuid: clientLotUuid ?? this.clientLotUuid,
@@ -2830,6 +2854,7 @@ class LocalTransaction extends DataClass
             anomalyReason.present ? anomalyReason.value : this.anomalyReason,
         isSynced: isSynced ?? this.isSynced,
         syncedAt: syncedAt.present ? syncedAt.value : this.syncedAt,
+        notes: notes.present ? notes.value : this.notes,
       );
   LocalTransaction copyWithCompanion(LocalTransactionsCompanion data) {
     return LocalTransaction(
@@ -2883,6 +2908,7 @@ class LocalTransaction extends DataClass
           : this.anomalyReason,
       isSynced: data.isSynced.present ? data.isSynced.value : this.isSynced,
       syncedAt: data.syncedAt.present ? data.syncedAt.value : this.syncedAt,
+      notes: data.notes.present ? data.notes.value : this.notes,
     );
   }
 
@@ -2912,7 +2938,8 @@ class LocalTransaction extends DataClass
           ..write('anomalyFlag: $anomalyFlag, ')
           ..write('anomalyReason: $anomalyReason, ')
           ..write('isSynced: $isSynced, ')
-          ..write('syncedAt: $syncedAt')
+          ..write('syncedAt: $syncedAt, ')
+          ..write('notes: $notes')
           ..write(')'))
         .toString();
   }
@@ -2942,7 +2969,8 @@ class LocalTransaction extends DataClass
         anomalyFlag,
         anomalyReason,
         isSynced,
-        syncedAt
+        syncedAt,
+        notes
       ]);
   @override
   bool operator ==(Object other) =>
@@ -2971,7 +2999,8 @@ class LocalTransaction extends DataClass
           other.anomalyFlag == this.anomalyFlag &&
           other.anomalyReason == this.anomalyReason &&
           other.isSynced == this.isSynced &&
-          other.syncedAt == this.syncedAt);
+          other.syncedAt == this.syncedAt &&
+          other.notes == this.notes);
 }
 
 class LocalTransactionsCompanion extends UpdateCompanion<LocalTransaction> {
@@ -2999,6 +3028,7 @@ class LocalTransactionsCompanion extends UpdateCompanion<LocalTransaction> {
   final Value<String?> anomalyReason;
   final Value<bool> isSynced;
   final Value<DateTime?> syncedAt;
+  final Value<String?> notes;
   final Value<int> rowid;
   const LocalTransactionsCompanion({
     this.lotId = const Value.absent(),
@@ -3025,6 +3055,7 @@ class LocalTransactionsCompanion extends UpdateCompanion<LocalTransaction> {
     this.anomalyReason = const Value.absent(),
     this.isSynced = const Value.absent(),
     this.syncedAt = const Value.absent(),
+    this.notes = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   LocalTransactionsCompanion.insert({
@@ -3052,6 +3083,7 @@ class LocalTransactionsCompanion extends UpdateCompanion<LocalTransaction> {
     this.anomalyReason = const Value.absent(),
     this.isSynced = const Value.absent(),
     this.syncedAt = const Value.absent(),
+    this.notes = const Value.absent(),
     this.rowid = const Value.absent(),
   })  : lotId = Value(lotId),
         clientLotUuid = Value(clientLotUuid),
@@ -3087,6 +3119,7 @@ class LocalTransactionsCompanion extends UpdateCompanion<LocalTransaction> {
     Expression<String>? anomalyReason,
     Expression<bool>? isSynced,
     Expression<DateTime>? syncedAt,
+    Expression<String>? notes,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -3114,6 +3147,7 @@ class LocalTransactionsCompanion extends UpdateCompanion<LocalTransaction> {
       if (anomalyReason != null) 'anomaly_reason': anomalyReason,
       if (isSynced != null) 'is_synced': isSynced,
       if (syncedAt != null) 'synced_at': syncedAt,
+      if (notes != null) 'notes': notes,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -3143,6 +3177,7 @@ class LocalTransactionsCompanion extends UpdateCompanion<LocalTransaction> {
       Value<String?>? anomalyReason,
       Value<bool>? isSynced,
       Value<DateTime?>? syncedAt,
+      Value<String?>? notes,
       Value<int>? rowid}) {
     return LocalTransactionsCompanion(
       lotId: lotId ?? this.lotId,
@@ -3169,6 +3204,7 @@ class LocalTransactionsCompanion extends UpdateCompanion<LocalTransaction> {
       anomalyReason: anomalyReason ?? this.anomalyReason,
       isSynced: isSynced ?? this.isSynced,
       syncedAt: syncedAt ?? this.syncedAt,
+      notes: notes ?? this.notes,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -3248,6 +3284,9 @@ class LocalTransactionsCompanion extends UpdateCompanion<LocalTransaction> {
     if (syncedAt.present) {
       map['synced_at'] = Variable<DateTime>(syncedAt.value);
     }
+    if (notes.present) {
+      map['notes'] = Variable<String>(notes.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -3281,6 +3320,7 @@ class LocalTransactionsCompanion extends UpdateCompanion<LocalTransaction> {
           ..write('anomalyReason: $anomalyReason, ')
           ..write('isSynced: $isSynced, ')
           ..write('syncedAt: $syncedAt, ')
+          ..write('notes: $notes, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -6619,6 +6659,11 @@ class $CollectedPickupsTable extends CollectedPickups
   late final GeneratedColumn<double> collectedWeightKg =
       GeneratedColumn<double>('collected_weight_kg', aliasedName, true,
           type: DriftSqlType.double, requiredDuringInsert: false);
+  static const VerificationMeta _notesMeta = const VerificationMeta('notes');
+  @override
+  late final GeneratedColumn<String> notes = GeneratedColumn<String>(
+      'notes', aliasedName, true,
+      type: DriftSqlType.string, requiredDuringInsert: false);
   static const VerificationMeta _statusMeta = const VerificationMeta('status');
   @override
   late final GeneratedColumn<String> status = GeneratedColumn<String>(
@@ -6653,6 +6698,7 @@ class $CollectedPickupsTable extends CollectedPickups
         primaryCategory,
         weightCategory,
         collectedWeightKg,
+        notes,
         status,
         linkedLotId,
         collectedAt
@@ -6754,6 +6800,10 @@ class $CollectedPickupsTable extends CollectedPickups
           collectedWeightKg.isAcceptableOrUnknown(
               data['collected_weight_kg']!, _collectedWeightKgMeta));
     }
+    if (data.containsKey('notes')) {
+      context.handle(
+          _notesMeta, notes.isAcceptableOrUnknown(data['notes']!, _notesMeta));
+    }
     if (data.containsKey('status')) {
       context.handle(_statusMeta,
           status.isAcceptableOrUnknown(data['status']!, _statusMeta));
@@ -6807,6 +6857,8 @@ class $CollectedPickupsTable extends CollectedPickups
           .read(DriftSqlType.string, data['${effectivePrefix}weight_category']),
       collectedWeightKg: attachedDatabase.typeMapping.read(
           DriftSqlType.double, data['${effectivePrefix}collected_weight_kg']),
+      notes: attachedDatabase.typeMapping
+          .read(DriftSqlType.string, data['${effectivePrefix}notes']),
       status: attachedDatabase.typeMapping
           .read(DriftSqlType.string, data['${effectivePrefix}status'])!,
       linkedLotId: attachedDatabase.typeMapping
@@ -6836,6 +6888,9 @@ class CollectedPickup extends DataClass implements Insertable<CollectedPickup> {
   final String primaryCategory;
   final String? weightCategory;
   final double? collectedWeightKg;
+
+  /// Citizen's optional "What items are you selling?" note.
+  final String? notes;
   final String status;
   final String? linkedLotId;
   final DateTime collectedAt;
@@ -6853,6 +6908,7 @@ class CollectedPickup extends DataClass implements Insertable<CollectedPickup> {
       required this.primaryCategory,
       this.weightCategory,
       this.collectedWeightKg,
+      this.notes,
       required this.status,
       this.linkedLotId,
       required this.collectedAt});
@@ -6881,6 +6937,9 @@ class CollectedPickup extends DataClass implements Insertable<CollectedPickup> {
     }
     if (!nullToAbsent || collectedWeightKg != null) {
       map['collected_weight_kg'] = Variable<double>(collectedWeightKg);
+    }
+    if (!nullToAbsent || notes != null) {
+      map['notes'] = Variable<String>(notes);
     }
     map['status'] = Variable<String>(status);
     if (!nullToAbsent || linkedLotId != null) {
@@ -6915,6 +6974,8 @@ class CollectedPickup extends DataClass implements Insertable<CollectedPickup> {
       collectedWeightKg: collectedWeightKg == null && nullToAbsent
           ? const Value.absent()
           : Value(collectedWeightKg),
+      notes:
+          notes == null && nullToAbsent ? const Value.absent() : Value(notes),
       status: Value(status),
       linkedLotId: linkedLotId == null && nullToAbsent
           ? const Value.absent()
@@ -6941,6 +7002,7 @@ class CollectedPickup extends DataClass implements Insertable<CollectedPickup> {
       weightCategory: serializer.fromJson<String?>(json['weightCategory']),
       collectedWeightKg:
           serializer.fromJson<double?>(json['collectedWeightKg']),
+      notes: serializer.fromJson<String?>(json['notes']),
       status: serializer.fromJson<String>(json['status']),
       linkedLotId: serializer.fromJson<String?>(json['linkedLotId']),
       collectedAt: serializer.fromJson<DateTime>(json['collectedAt']),
@@ -6963,6 +7025,7 @@ class CollectedPickup extends DataClass implements Insertable<CollectedPickup> {
       'primaryCategory': serializer.toJson<String>(primaryCategory),
       'weightCategory': serializer.toJson<String?>(weightCategory),
       'collectedWeightKg': serializer.toJson<double?>(collectedWeightKg),
+      'notes': serializer.toJson<String?>(notes),
       'status': serializer.toJson<String>(status),
       'linkedLotId': serializer.toJson<String?>(linkedLotId),
       'collectedAt': serializer.toJson<DateTime>(collectedAt),
@@ -6983,6 +7046,7 @@ class CollectedPickup extends DataClass implements Insertable<CollectedPickup> {
           String? primaryCategory,
           Value<String?> weightCategory = const Value.absent(),
           Value<double?> collectedWeightKg = const Value.absent(),
+          Value<String?> notes = const Value.absent(),
           String? status,
           Value<String?> linkedLotId = const Value.absent(),
           DateTime? collectedAt}) =>
@@ -7005,6 +7069,7 @@ class CollectedPickup extends DataClass implements Insertable<CollectedPickup> {
         collectedWeightKg: collectedWeightKg.present
             ? collectedWeightKg.value
             : this.collectedWeightKg,
+        notes: notes.present ? notes.value : this.notes,
         status: status ?? this.status,
         linkedLotId: linkedLotId.present ? linkedLotId.value : this.linkedLotId,
         collectedAt: collectedAt ?? this.collectedAt,
@@ -7041,6 +7106,7 @@ class CollectedPickup extends DataClass implements Insertable<CollectedPickup> {
       collectedWeightKg: data.collectedWeightKg.present
           ? data.collectedWeightKg.value
           : this.collectedWeightKg,
+      notes: data.notes.present ? data.notes.value : this.notes,
       status: data.status.present ? data.status.value : this.status,
       linkedLotId:
           data.linkedLotId.present ? data.linkedLotId.value : this.linkedLotId,
@@ -7065,6 +7131,7 @@ class CollectedPickup extends DataClass implements Insertable<CollectedPickup> {
           ..write('primaryCategory: $primaryCategory, ')
           ..write('weightCategory: $weightCategory, ')
           ..write('collectedWeightKg: $collectedWeightKg, ')
+          ..write('notes: $notes, ')
           ..write('status: $status, ')
           ..write('linkedLotId: $linkedLotId, ')
           ..write('collectedAt: $collectedAt')
@@ -7087,6 +7154,7 @@ class CollectedPickup extends DataClass implements Insertable<CollectedPickup> {
       primaryCategory,
       weightCategory,
       collectedWeightKg,
+      notes,
       status,
       linkedLotId,
       collectedAt);
@@ -7107,6 +7175,7 @@ class CollectedPickup extends DataClass implements Insertable<CollectedPickup> {
           other.primaryCategory == this.primaryCategory &&
           other.weightCategory == this.weightCategory &&
           other.collectedWeightKg == this.collectedWeightKg &&
+          other.notes == this.notes &&
           other.status == this.status &&
           other.linkedLotId == this.linkedLotId &&
           other.collectedAt == this.collectedAt);
@@ -7126,6 +7195,7 @@ class CollectedPickupsCompanion extends UpdateCompanion<CollectedPickup> {
   final Value<String> primaryCategory;
   final Value<String?> weightCategory;
   final Value<double?> collectedWeightKg;
+  final Value<String?> notes;
   final Value<String> status;
   final Value<String?> linkedLotId;
   final Value<DateTime> collectedAt;
@@ -7144,6 +7214,7 @@ class CollectedPickupsCompanion extends UpdateCompanion<CollectedPickup> {
     this.primaryCategory = const Value.absent(),
     this.weightCategory = const Value.absent(),
     this.collectedWeightKg = const Value.absent(),
+    this.notes = const Value.absent(),
     this.status = const Value.absent(),
     this.linkedLotId = const Value.absent(),
     this.collectedAt = const Value.absent(),
@@ -7163,6 +7234,7 @@ class CollectedPickupsCompanion extends UpdateCompanion<CollectedPickup> {
     required String primaryCategory,
     this.weightCategory = const Value.absent(),
     this.collectedWeightKg = const Value.absent(),
+    this.notes = const Value.absent(),
     this.status = const Value.absent(),
     this.linkedLotId = const Value.absent(),
     required DateTime collectedAt,
@@ -7190,6 +7262,7 @@ class CollectedPickupsCompanion extends UpdateCompanion<CollectedPickup> {
     Expression<String>? primaryCategory,
     Expression<String>? weightCategory,
     Expression<double>? collectedWeightKg,
+    Expression<String>? notes,
     Expression<String>? status,
     Expression<String>? linkedLotId,
     Expression<DateTime>? collectedAt,
@@ -7209,6 +7282,7 @@ class CollectedPickupsCompanion extends UpdateCompanion<CollectedPickup> {
       if (primaryCategory != null) 'primary_category': primaryCategory,
       if (weightCategory != null) 'weight_category': weightCategory,
       if (collectedWeightKg != null) 'collected_weight_kg': collectedWeightKg,
+      if (notes != null) 'notes': notes,
       if (status != null) 'status': status,
       if (linkedLotId != null) 'linked_lot_id': linkedLotId,
       if (collectedAt != null) 'collected_at': collectedAt,
@@ -7230,6 +7304,7 @@ class CollectedPickupsCompanion extends UpdateCompanion<CollectedPickup> {
       Value<String>? primaryCategory,
       Value<String?>? weightCategory,
       Value<double?>? collectedWeightKg,
+      Value<String?>? notes,
       Value<String>? status,
       Value<String?>? linkedLotId,
       Value<DateTime>? collectedAt,
@@ -7248,6 +7323,7 @@ class CollectedPickupsCompanion extends UpdateCompanion<CollectedPickup> {
       primaryCategory: primaryCategory ?? this.primaryCategory,
       weightCategory: weightCategory ?? this.weightCategory,
       collectedWeightKg: collectedWeightKg ?? this.collectedWeightKg,
+      notes: notes ?? this.notes,
       status: status ?? this.status,
       linkedLotId: linkedLotId ?? this.linkedLotId,
       collectedAt: collectedAt ?? this.collectedAt,
@@ -7297,6 +7373,9 @@ class CollectedPickupsCompanion extends UpdateCompanion<CollectedPickup> {
     if (collectedWeightKg.present) {
       map['collected_weight_kg'] = Variable<double>(collectedWeightKg.value);
     }
+    if (notes.present) {
+      map['notes'] = Variable<String>(notes.value);
+    }
     if (status.present) {
       map['status'] = Variable<String>(status.value);
     }
@@ -7328,6 +7407,7 @@ class CollectedPickupsCompanion extends UpdateCompanion<CollectedPickup> {
           ..write('primaryCategory: $primaryCategory, ')
           ..write('weightCategory: $weightCategory, ')
           ..write('collectedWeightKg: $collectedWeightKg, ')
+          ..write('notes: $notes, ')
           ..write('status: $status, ')
           ..write('linkedLotId: $linkedLotId, ')
           ..write('collectedAt: $collectedAt, ')
@@ -8380,6 +8460,7 @@ typedef $$LocalTransactionsTableCreateCompanionBuilder
   Value<String?> anomalyReason,
   Value<bool> isSynced,
   Value<DateTime?> syncedAt,
+  Value<String?> notes,
   Value<int> rowid,
 });
 typedef $$LocalTransactionsTableUpdateCompanionBuilder
@@ -8408,6 +8489,7 @@ typedef $$LocalTransactionsTableUpdateCompanionBuilder
   Value<String?> anomalyReason,
   Value<bool> isSynced,
   Value<DateTime?> syncedAt,
+  Value<String?> notes,
   Value<int> rowid,
 });
 
@@ -8494,6 +8576,9 @@ class $$LocalTransactionsTableFilterComposer
 
   ColumnFilters<DateTime> get syncedAt => $composableBuilder(
       column: $table.syncedAt, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get notes => $composableBuilder(
+      column: $table.notes, builder: (column) => ColumnFilters(column));
 }
 
 class $$LocalTransactionsTableOrderingComposer
@@ -8585,6 +8670,9 @@ class $$LocalTransactionsTableOrderingComposer
 
   ColumnOrderings<DateTime> get syncedAt => $composableBuilder(
       column: $table.syncedAt, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get notes => $composableBuilder(
+      column: $table.notes, builder: (column) => ColumnOrderings(column));
 }
 
 class $$LocalTransactionsTableAnnotationComposer
@@ -8667,6 +8755,9 @@ class $$LocalTransactionsTableAnnotationComposer
 
   GeneratedColumn<DateTime> get syncedAt =>
       $composableBuilder(column: $table.syncedAt, builder: (column) => column);
+
+  GeneratedColumn<String> get notes =>
+      $composableBuilder(column: $table.notes, builder: (column) => column);
 }
 
 class $$LocalTransactionsTableTableManager extends RootTableManager<
@@ -8721,6 +8812,7 @@ class $$LocalTransactionsTableTableManager extends RootTableManager<
             Value<String?> anomalyReason = const Value.absent(),
             Value<bool> isSynced = const Value.absent(),
             Value<DateTime?> syncedAt = const Value.absent(),
+            Value<String?> notes = const Value.absent(),
             Value<int> rowid = const Value.absent(),
           }) =>
               LocalTransactionsCompanion(
@@ -8748,6 +8840,7 @@ class $$LocalTransactionsTableTableManager extends RootTableManager<
             anomalyReason: anomalyReason,
             isSynced: isSynced,
             syncedAt: syncedAt,
+            notes: notes,
             rowid: rowid,
           ),
           createCompanionCallback: ({
@@ -8775,6 +8868,7 @@ class $$LocalTransactionsTableTableManager extends RootTableManager<
             Value<String?> anomalyReason = const Value.absent(),
             Value<bool> isSynced = const Value.absent(),
             Value<DateTime?> syncedAt = const Value.absent(),
+            Value<String?> notes = const Value.absent(),
             Value<int> rowid = const Value.absent(),
           }) =>
               LocalTransactionsCompanion.insert(
@@ -8802,6 +8896,7 @@ class $$LocalTransactionsTableTableManager extends RootTableManager<
             anomalyReason: anomalyReason,
             isSynced: isSynced,
             syncedAt: syncedAt,
+            notes: notes,
             rowid: rowid,
           ),
           withReferenceMapper: (p0) => p0
@@ -10431,6 +10526,7 @@ typedef $$CollectedPickupsTableCreateCompanionBuilder
   required String primaryCategory,
   Value<String?> weightCategory,
   Value<double?> collectedWeightKg,
+  Value<String?> notes,
   Value<String> status,
   Value<String?> linkedLotId,
   required DateTime collectedAt,
@@ -10451,6 +10547,7 @@ typedef $$CollectedPickupsTableUpdateCompanionBuilder
   Value<String> primaryCategory,
   Value<String?> weightCategory,
   Value<double?> collectedWeightKg,
+  Value<String?> notes,
   Value<String> status,
   Value<String?> linkedLotId,
   Value<DateTime> collectedAt,
@@ -10508,6 +10605,9 @@ class $$CollectedPickupsTableFilterComposer
   ColumnFilters<double> get collectedWeightKg => $composableBuilder(
       column: $table.collectedWeightKg,
       builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get notes => $composableBuilder(
+      column: $table.notes, builder: (column) => ColumnFilters(column));
 
   ColumnFilters<String> get status => $composableBuilder(
       column: $table.status, builder: (column) => ColumnFilters(column));
@@ -10574,6 +10674,9 @@ class $$CollectedPickupsTableOrderingComposer
       column: $table.collectedWeightKg,
       builder: (column) => ColumnOrderings(column));
 
+  ColumnOrderings<String> get notes => $composableBuilder(
+      column: $table.notes, builder: (column) => ColumnOrderings(column));
+
   ColumnOrderings<String> get status => $composableBuilder(
       column: $table.status, builder: (column) => ColumnOrderings(column));
 
@@ -10632,6 +10735,9 @@ class $$CollectedPickupsTableAnnotationComposer
   GeneratedColumn<double> get collectedWeightKg => $composableBuilder(
       column: $table.collectedWeightKg, builder: (column) => column);
 
+  GeneratedColumn<String> get notes =>
+      $composableBuilder(column: $table.notes, builder: (column) => column);
+
   GeneratedColumn<String> get status =>
       $composableBuilder(column: $table.status, builder: (column) => column);
 
@@ -10682,6 +10788,7 @@ class $$CollectedPickupsTableTableManager extends RootTableManager<
             Value<String> primaryCategory = const Value.absent(),
             Value<String?> weightCategory = const Value.absent(),
             Value<double?> collectedWeightKg = const Value.absent(),
+            Value<String?> notes = const Value.absent(),
             Value<String> status = const Value.absent(),
             Value<String?> linkedLotId = const Value.absent(),
             Value<DateTime> collectedAt = const Value.absent(),
@@ -10701,6 +10808,7 @@ class $$CollectedPickupsTableTableManager extends RootTableManager<
             primaryCategory: primaryCategory,
             weightCategory: weightCategory,
             collectedWeightKg: collectedWeightKg,
+            notes: notes,
             status: status,
             linkedLotId: linkedLotId,
             collectedAt: collectedAt,
@@ -10720,6 +10828,7 @@ class $$CollectedPickupsTableTableManager extends RootTableManager<
             required String primaryCategory,
             Value<String?> weightCategory = const Value.absent(),
             Value<double?> collectedWeightKg = const Value.absent(),
+            Value<String?> notes = const Value.absent(),
             Value<String> status = const Value.absent(),
             Value<String?> linkedLotId = const Value.absent(),
             required DateTime collectedAt,
@@ -10739,6 +10848,7 @@ class $$CollectedPickupsTableTableManager extends RootTableManager<
             primaryCategory: primaryCategory,
             weightCategory: weightCategory,
             collectedWeightKg: collectedWeightKg,
+            notes: notes,
             status: status,
             linkedLotId: linkedLotId,
             collectedAt: collectedAt,

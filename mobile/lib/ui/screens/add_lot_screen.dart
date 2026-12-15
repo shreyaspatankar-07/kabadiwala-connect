@@ -206,6 +206,7 @@ class _AddLotScreenState extends State<AddLotScreen> {
       );
     }
     final seedUrls = <String>[
+      ...(widget.bundledPickups?.combinedPhotoPaths ?? const <String>[]),
       ...(widget.initialPhotoUrls ?? const <String>[]),
       if (widget.initialPhotoUrl != null &&
           widget.initialPhotoUrl!.isNotEmpty &&
@@ -823,6 +824,9 @@ class _AddLotScreenState extends State<AddLotScreen> {
         items: _draftItems,
         subCategory: _selectedSubCategory,
         condition: _selectedCondition.dbValue,
+        notes: (widget.bundledPickups?.combinedManifestNote.isNotEmpty ?? false)
+            ? widget.bundledPickups!.combinedManifestNote
+            : null,
       );
 
       widget.onLotSaved?.call(createdLot);
@@ -937,6 +941,7 @@ class _AddLotScreenState extends State<AddLotScreen> {
             const SizedBox(height: 12),
             _buildDualIntakeButtons(locale),
             _buildBundledPickupBadge(locale),
+            _buildBundledManifestCard(locale),
             _buildVoiceStatusArea(locale),
             const SizedBox(height: 14),
             _buildGeotagSection(locale),
@@ -2151,6 +2156,103 @@ class _AddLotScreenState extends State<AddLotScreen> {
           ),
         ),
       ],
+    );
+  }
+
+  /// Lists every bundled pickup's code, item summary and attached photo count
+  /// so the collector can review the combined contents before saving one lot.
+  Widget _buildBundledManifestCard(String locale) {
+    final bundled = widget.bundledPickups;
+    if (bundled == null || bundled.isEmpty) return const SizedBox.shrink();
+    final isMr = locale == 'mr';
+    final isHi = locale == 'hi';
+    final title = isMr
+        ? 'एकत्रित लॉट मॅनिफेस्ट (${bundled.count} पिकअप)'
+        : (isHi
+            ? 'एक साथ लॉट मैनिफेस्ट (${bundled.count} पिकअप)'
+            : 'Bundled Lot Manifest (${bundled.count} Pickups)');
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Container(
+        key: const Key('bundled_manifest_card'),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: const Color(0xFF8B5CF6), width: 1.5),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.receipt_long_rounded,
+                    color: Color(0xFF6D28D9), size: 20),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    title,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w900,
+                      color: Color(0xFF6D28D9),
+                    ),
+                  ),
+                ),
+                Text(
+                  '${bundled.combinedPhotoPaths.length} / '
+                  '${BundledPickupSelection.maxPhotos} '
+                  '${isMr ? 'फोटो' : (isHi ? 'फोटो' : 'photos')}',
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                    color: AppTheme.textMuted,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            ...bundled.itemSummaries.map(
+              (summary) => Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('•  ',
+                        style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w900,
+                            color: Color(0xFF6D28D9))),
+                    Expanded(
+                      child: Text(
+                        summary,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFF0F172A),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              isMr
+                  ? 'सर्व निवडलेले पिकअप एकाच रीसायकलर लॉटमध्ये जतन होतील.'
+                  : (isHi
+                      ? 'सभी चुने गए पिकअप एक ही रीसायक्लर लॉट में सहेजे जाएंगे।'
+                      : 'All selected pickups are saved as one recycler lot.'),
+              style: const TextStyle(
+                fontSize: 11,
+                fontStyle: FontStyle.italic,
+                color: AppTheme.textMuted,
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 

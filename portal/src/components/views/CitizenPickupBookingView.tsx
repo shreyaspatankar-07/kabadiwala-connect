@@ -35,6 +35,28 @@ interface PhotoEntry {
 
 const MAX_PHOTOS = 4;
 
+/** Optional "What items are you selling?" copy in all three portal languages. */
+const ITEM_NOTE_COPY: Record<
+  "en" | "mr" | "hi",
+  { label: string; placeholder: string; hint: string }
+> = {
+  en: {
+    label: "What items are you selling? (Optional)",
+    placeholder: "e.g., old laptop, broken mixer, charging cables, TV remote",
+    hint: "Helps the kabadiwala bring the right tools. Leave blank if unsure.",
+  },
+  mr: {
+    label: "तुम्ही कोणते साहित्य विकत आहात? (ऐच्छिक)",
+    placeholder: "उदा. जुना लॅपटॉप, खराब मिक्सर, चार्जिंग केबल्स",
+    hint: "कबाडीवाल्याला योग्य साधने आणण्यास मदत होते. माहीत नसल्यास रिकामे सोडा.",
+  },
+  hi: {
+    label: "आप कौन-सा सामान बेच रहे हैं? (वैकल्पिक)",
+    placeholder: "उदा. पुराना लैपटॉप, खराब मिक्सर, चार्जिंग केबल",
+    hint: "कबाड़ीवाले को सही औज़ार लाने में मदद करता है। पता न हो तो खाली छोड़ें।",
+  },
+};
+
 const WEIGHT_CATEGORIES = [
   { value: "< 5 kg", label: "< 5 kg", hint: "Small bag / 1–2 gadgets" },
   { value: "5–20 kg", label: "5–20 kg", hint: "Box / TV / small appliance" },
@@ -82,6 +104,9 @@ export function CitizenPickupBookingView({ embedded = false }: { embedded?: bool
   const [phone, setPhone] = useState<string>("");
   const [timeSlot, setTimeSlot] = useState<string>("Immediate (Next 2 Hours)");
   const [otp] = useState<string>("123456");
+
+  // 4b. Optional item description ("What items are you selling?")
+  const [itemsNote, setItemsNote] = useState<string>("");
 
   // UI state
   const [loading, setLoading] = useState<boolean>(false);
@@ -226,6 +251,7 @@ export function CitizenPickupBookingView({ embedded = false }: { embedded?: bool
         otp: otp || "123456",
         weight_category: weightCategory,
         preferred_time_slot: timeSlot,
+        notes: itemsNote.trim() || undefined,
       });
 
       router.push(`/pickup/track/${res.public_code}`);
@@ -381,6 +407,28 @@ export function CitizenPickupBookingView({ embedded = false }: { embedded?: bool
                 <RefreshCw className="w-3 h-3 animate-spin" /> Compressing selected images...
               </p>
             )}
+          </div>
+
+          {/* Optional: What items are you selling? */}
+          <div className="bg-slate-800/60 border border-slate-700/70 rounded-2xl p-6 shadow-md">
+            <label
+              htmlFor="items-note"
+              className="block text-base font-semibold text-white mb-1"
+            >
+              {ITEM_NOTE_COPY[locale].label}
+            </label>
+            <p className="text-[11px] text-slate-400 mb-3">
+              {ITEM_NOTE_COPY[locale].hint}
+            </p>
+            <textarea
+              id="items-note"
+              value={itemsNote}
+              onChange={(e) => setItemsNote(e.target.value)}
+              maxLength={500}
+              rows={2}
+              placeholder={ITEM_NOTE_COPY[locale].placeholder}
+              className="w-full resize-none rounded-xl bg-slate-900/70 border border-slate-700 focus:border-emerald-400 focus:ring-2 focus:ring-emerald-500/20 outline-none px-4 py-3 text-sm text-white placeholder:text-slate-500 transition"
+            />
           </div>
 
           {/* STEP 2: Estimated Weight Category (TC-BA01) */}

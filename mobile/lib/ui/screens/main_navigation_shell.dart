@@ -1029,6 +1029,7 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
                         categoriesJson: jsonEncode(dialogPickup.categories),
                         primaryCategory: primaryCat,
                         weightCategory: Value(dialogPickup.weightCategory),
+                        notes: Value(dialogPickup.notes),
                         status: const Value('in_possession'),
                         collectedAt: DateTime.now(),
                       ),

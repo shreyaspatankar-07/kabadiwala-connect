@@ -49,6 +49,7 @@ interface PickupItem {
   photo_urls?: string[];
   weight_category?: string | null;
   preferred_time_slot?: string | null;
+  notes?: string | null;
   address_text?: string;
   created_at: string;
   collector_name?: string;
@@ -110,6 +111,7 @@ function mapResponseToPickupItem(r: CitizenPickupResponse): PickupItem {
     photo_urls: r.photo_urls || [],
     weight_category: r.weight_category,
     preferred_time_slot: r.preferred_time_slot,
+    notes: r.notes,
     address_text: r.address_text,
     created_at: r.created_at,
     collector_name: collectorName,
@@ -923,6 +925,12 @@ export function PublicDashboardView({
                             ? ` • Slot: ${req.preferred_time_slot}`
                             : ""}
                         </div>
+                        {req.notes && req.notes.trim() ? (
+                          <div className="text-xs text-slate-300 mt-1.5 flex items-start gap-1.5">
+                            <span className="text-slate-500 shrink-0">Items:</span>
+                            <span className="italic">{req.notes.trim()}</span>
+                          </div>
+                        ) : null}
                       </div>
 
                       <div className="text-left sm:text-right">

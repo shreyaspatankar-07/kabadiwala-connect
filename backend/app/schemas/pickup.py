@@ -67,6 +67,12 @@ class PickupCreateSchema(BaseModel):
         max_length=64,
         description="Preferred pickup time window (e.g. 'Morning 9 AM - 12 PM')",
     )
+    notes: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("notes", "items_note", "itemsNote", "description"),
+        max_length=500,
+        description="Optional free-text description of the items the citizen is selling",
+    )
 
     model_config = ConfigDict(populate_by_name=True)
 
@@ -84,6 +90,7 @@ class PickupResponseSchema(BaseModel):
     address_text: str | None = None
     weight_category: str | None = None
     preferred_time_slot: str | None = None
+    notes: str | None = None
     latitude: float
     longitude: float
     lat: float | None = None
