@@ -10,6 +10,7 @@ import '../../core/auth/session_service.dart';
 import '../../core/config/app_config.dart';
 import '../../core/handover/offline_handover_service.dart';
 import '../../core/haptics/haptic_service.dart';
+import '../../core/models/bundled_pickup_selection.dart';
 import '../../core/pdf/pdf_statement_generator.dart';
 import '../../core/sharing/share_service.dart';
 import '../../core/theme/app_theme.dart';
@@ -59,6 +60,8 @@ class _EarningsScreenState extends State<EarningsScreen> {
   StreamSubscription<List<LocalTransaction>>? _lotsSub;
   StreamSubscription<List<CollectedPickup>>? _collectedSub;
   String _activeCollectorId = 'KC-C-COLLECTOR';
+  // Multi-select state for bundling "In Possession" pickups into one lot.
+  final Set<String> _selectedPickupIds = <String>{};
 
   @override
   void initState() {
@@ -143,9 +146,62 @@ class _EarningsScreenState extends State<EarningsScreen> {
       if (mounted) {
         setState(() {
           _collectedPickups = items;
+          // Drop selections for pickups that left the "In Possession" list.
+          final liveIds = items.map((p) => p.id).toSet();
+          _selectedPickupIds.removeWhere((id) => !liveIds.contains(id));
         });
       }
     });
+  }
+
+  BundledPickupSelection get _bundledSelection {
+    final selected = _collectedPickups
+        .where((p) => _selectedPickupIds.contains(p.id))
+        .toList(growable: false);
+    return BundledPickupSelection.fromPickups(selected);
+  }
+
+  void _togglePickupSelection(CollectedPickup pickup) {
+    unawaited(HapticService.selectionClick());
+    setState(() {
+      if (!_selectedPickupIds.remove(pickup.id)) {
+        _selectedPickupIds.add(pickup.id);
+      }
+    });
+  }
+
+  void _toggleSelectAllPickups() {
+    unawaited(HapticService.selectionClick());
+    setState(() {
+      final allSelected = _collectedPickups.isNotEmpty &&
+          _selectedPickupIds.length == _collectedPickups.length;
+      _selectedPickupIds.clear();
+      if (!allSelected) {
+        _selectedPickupIds.addAll(_collectedPickups.map((p) => p.id));
+      }
+    });
+  }
+
+  Future<void> _openBundledLot() async {
+    final selection = _bundledSelection;
+    if (selection.isEmpty) return;
+    unawaited(HapticService.heavyImpact());
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => AddLotScreen(
+          audioService: widget.audioService,
+          lotRepository: LotRepository(widget.db),
+          priceRepository: PriceRepository(widget.db),
+          collectorId: _activeCollectorId,
+          locale: widget.locale,
+          bundledPickups: selection,
+        ),
+      ),
+    );
+    if (mounted) {
+      setState(_selectedPickupIds.clear);
+      await _loadOverview();
+    }
   }
 
   Future<void> _loadOverview() async {
@@ -728,6 +784,79 @@ class _EarningsScreenState extends State<EarningsScreen> {
         ],
       ),
       body: bodyContent,
+      bottomNavigationBar: _selectedPickupIds.isEmpty
+          ? null
+          : _buildBundledActionBar(widget.locale),
+    );
+  }
+
+  Widget _buildBundledActionBar(String locale) {
+    final isMr = locale == 'mr';
+    final isHi = locale == 'hi';
+    final selection = _bundledSelection;
+    final weightLabel = selection.totalWeightKg.toStringAsFixed(1);
+    final label = isMr
+        ? 'रीसायकलर लॉटमध्ये एकत्र करा (${selection.count} पिकअप • $weightLabel kg)'
+        : (isHi
+            ? 'रीसाइक्लर लॉट में एक साथ करें (${selection.count} पिकअप • $weightLabel kg)'
+            : 'Bundle into Recycler Lot (${selection.count} Pickup${selection.count == 1 ? '' : 's'} • $weightLabel kg)');
+
+    return SafeArea(
+      child: Container(
+        key: const Key('bundled_pickup_action_bar'),
+        padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          border: Border(top: BorderSide(color: Colors.grey.shade300)),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.08),
+              blurRadius: 10,
+              offset: const Offset(0, -3),
+            ),
+          ],
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              selection.pickupCodes.join(', '),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                color: AppTheme.textMuted,
+              ),
+            ),
+            const SizedBox(height: 8),
+            SizedBox(
+              height: 56,
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                key: const Key('btn_bundle_into_lot'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppTheme.greenGoEarn,
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                ),
+                onPressed: _openBundledLot,
+                icon: const Icon(Icons.merge_type_rounded, size: 22),
+                label: Text(
+                  label,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -776,13 +905,39 @@ class _EarningsScreenState extends State<EarningsScreen> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (_collectedPickups.isNotEmpty) ...[
-          Text(
-            isMr
-                ? 'संकलित माल (ताब्यात):'
-                : (isHi
-                    ? 'एकत्रित माल (कब्जे में):'
-                    : 'Collected Inventory (In Possession):'),
-            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  isMr
+                      ? 'संकलित माल (ताब्यात):'
+                      : (isHi
+                          ? 'एकत्रित माल (कब्जे में):'
+                          : 'Collected Inventory (In Possession):'),
+                  style: const TextStyle(
+                      fontSize: 16, fontWeight: FontWeight.w900),
+                ),
+              ),
+              if (_collectedPickups.length >= 2)
+                ActionChip(
+                  key: const Key('chip_select_all_pickups'),
+                  avatar: Icon(
+                    _selectedPickupIds.length == _collectedPickups.length
+                        ? Icons.check_box_rounded
+                        : Icons.check_box_outline_blank_rounded,
+                    size: 18,
+                    color: AppTheme.greenGoEarn,
+                  ),
+                  label: Text(
+                    isMr ? 'सर्व निवडा' : (isHi ? 'सभी चुनें' : 'Select All'),
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  onPressed: _toggleSelectAllPickups,
+                ),
+            ],
           ),
           const SizedBox(height: 10),
           ..._collectedPickups.map((p) => _buildCollectedPickupCard(p, locale)),
@@ -834,14 +989,19 @@ class _EarningsScreenState extends State<EarningsScreen> {
         ? '${pickup.customerName} (${pickup.publicCode})'
         : pickup.publicCode;
 
+    final isSelected = _selectedPickupIds.contains(pickup.id);
+
     return Container(
       key: Key('collected_pickup_card_${pickup.id}'),
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: isSelected ? const Color(0xFFF0FDF4) : Colors.white,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFF8B5CF6), width: 1.5),
+        border: Border.all(
+          color: isSelected ? AppTheme.greenGoEarn : const Color(0xFF8B5CF6),
+          width: isSelected ? 2.5 : 1.5,
+        ),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.04),
@@ -855,8 +1015,22 @@ class _EarningsScreenState extends State<EarningsScreen> {
         children: [
           Row(
             children: [
+              // Compact selection toggle for multi-pickup lot bundling.
+              SizedBox(
+                width: 40,
+                height: 40,
+                child: Checkbox(
+                  key: Key('pickup_select_${pickup.id}'),
+                  value: isSelected,
+                  activeColor: AppTheme.greenGoEarn,
+                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  onChanged: (_) => _togglePickupSelection(pickup),
+                ),
+              ),
+              const SizedBox(width: 6),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                 decoration: BoxDecoration(
                   color: const Color(0xFFF3E8FF),
                   borderRadius: BorderRadius.circular(8),
@@ -963,7 +1137,8 @@ class _EarningsScreenState extends State<EarningsScreen> {
                 isMr
                     ? 'नवीन लॉट तयार करा'
                     : (isHi ? 'नया लॉट बनाएं' : 'Create New Lot'),
-                style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 14),
+                style:
+                    const TextStyle(fontWeight: FontWeight.w900, fontSize: 14),
               ),
             ),
           ),

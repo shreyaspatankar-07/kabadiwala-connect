@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:crypto/crypto.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
@@ -12,6 +13,7 @@ import '../../core/services/location_service.dart';
 import '../../core/hardware/scale_service.dart';
 import '../../core/haptics/haptic_service.dart';
 import '../../core/ml/material_classifier.dart';
+import '../../core/models/bundled_pickup_selection.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/voice/voice_lot_models.dart';
 import '../../core/voice/voice_lot_service.dart';
@@ -57,6 +59,7 @@ class AddLotScreen extends StatefulWidget {
     this.voicePermissionGateway,
     this.voiceAudioRecorder,
     this.voiceApiClient,
+    this.bundledPickups,
   });
 
   final AudioFeedbackService audioService;
@@ -80,6 +83,7 @@ class AddLotScreen extends StatefulWidget {
   final VoicePermissionGateway? voicePermissionGateway;
   final VoiceAudioRecorder? voiceAudioRecorder;
   final VoiceLotApiClient? voiceApiClient;
+  final BundledPickupSelection? bundledPickups;
 
   @override
   State<AddLotScreen> createState() => _AddLotScreenState();
@@ -171,6 +175,22 @@ class _AddLotScreenState extends State<AddLotScreen> {
           widget.initialWeightKg!.truncateToDouble() == widget.initialWeightKg!
               ? 0
               : 1);
+    }
+
+    // Bundled pickups pre-fill the weight and (when uniform) the category, and
+    // both count as user choices so Edge AI can never overwrite them.
+    final bundled = widget.bundledPickups;
+    if (bundled != null && bundled.isNotEmpty) {
+      if (bundled.totalWeightKg > 0) {
+        _weightInputString = bundled.totalWeightKg.toStringAsFixed(1);
+        _weightChosenByUser = true;
+      }
+      if (bundled.uniformCategory != null &&
+          bundled.uniformCategory!.isNotEmpty) {
+        _selectedCategory = bundled.uniformCategory!;
+        _categoryChosenByUser = true;
+        _categoryRevision++;
+      }
     }
     if (widget.initialLatitude != null &&
         widget.initialLongitude != null &&
@@ -807,6 +827,27 @@ class _AddLotScreenState extends State<AddLotScreen> {
 
       widget.onLotSaved?.call(createdLot);
 
+      // Bundled pickups leave the "In Possession" list so they can never be
+      // double-bundled into a second recycler lot.
+      final bundled = widget.bundledPickups;
+      if (bundled != null && bundled.isNotEmpty) {
+        try {
+          await (widget.lotRepository.db.update(
+            widget.lotRepository.db.collectedPickups,
+          )..where((p) => p.id.isIn(bundled.pickupIds)))
+              .write(
+            CollectedPickupsCompanion(
+              status: const Value('dispatched'),
+              linkedLotId: Value(createdLot.lotId),
+            ),
+          );
+        } catch (e) {
+          // Never fail lot intake because a pickup row could not be updated.
+          // ignore: avoid_print
+          print('[AddLotScreen] Bundled pickup status update failed: $e');
+        }
+      }
+
       await HapticService.heavyImpact();
       unawaited(widget.audioService
           .speakPrompt('lotSavedSuccess', localeOverride: widget.locale));
@@ -895,6 +936,7 @@ class _AddLotScreenState extends State<AddLotScreen> {
             ),
             const SizedBox(height: 12),
             _buildDualIntakeButtons(locale),
+            _buildBundledPickupBadge(locale),
             _buildVoiceStatusArea(locale),
             const SizedBox(height: 14),
             _buildGeotagSection(locale),
@@ -2109,6 +2151,63 @@ class _AddLotScreenState extends State<AddLotScreen> {
           ),
         ),
       ],
+    );
+  }
+
+  Widget _buildBundledPickupBadge(String locale) {
+    final bundled = widget.bundledPickups;
+    if (bundled == null || bundled.isEmpty) return const SizedBox.shrink();
+    final isMr = locale == 'mr';
+    final isHi = locale == 'hi';
+    final title = isMr
+        ? 'एकत्रित पिकअप (${bundled.count})'
+        : (isHi
+            ? 'एक साथ किए गए पिकअप (${bundled.count})'
+            : 'Bundled Pickups (${bundled.count})');
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Container(
+        key: const Key('bundled_pickup_badge'),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        decoration: BoxDecoration(
+          color: const Color(0xFFF0FDF4),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: AppTheme.greenGoEarn, width: 1.5),
+        ),
+        child: Row(
+          children: [
+            const Icon(Icons.merge_type_rounded,
+                color: AppTheme.greenGoEarn, size: 20),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w900,
+                      color: AppTheme.greenGoEarn,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    '${bundled.codesLabel} • ${bundled.totalWeightKg.toStringAsFixed(1)} kg',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: AppTheme.textMuted,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
