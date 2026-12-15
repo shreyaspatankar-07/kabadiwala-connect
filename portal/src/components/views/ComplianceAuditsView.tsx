@@ -7,6 +7,7 @@ import {
   fetchComplianceAuditApi,
   updateComplianceAuditApi,
 } from "../../lib/api";
+import { CeprComplianceExportBar } from "../recycler/CeprComplianceExportBar";
 import {
   ShieldCheck,
   Calendar,
@@ -284,6 +285,12 @@ export function ComplianceAuditsView() {
 
   return (
     <div className="space-y-6">
+      {/* CPCB CEPR statutory export (CSV + Form-V / Form-10 print) */}
+      <CeprComplianceExportBar
+        recyclerId={recyclerId}
+        recyclerName={user?.name || "Authorized Recycler"}
+      />
+
       {/* Audit Readiness Header */}
       <div className="bg-gradient-to-r from-emerald-950 via-slate-900 to-slate-900 border border-emerald-800/50 rounded-2xl p-6 shadow-xl">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
