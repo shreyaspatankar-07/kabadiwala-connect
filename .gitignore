@@ -31,3 +31,6 @@ portal/.next/
 # OS
 .DS_Store
 Thumbs.db
+# Local AI agent skills
+.agent/
+.agents/
