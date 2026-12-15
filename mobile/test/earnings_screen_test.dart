@@ -58,7 +58,9 @@ void main() {
             offeredRatesJson: jsonEncode({'PCB': 420.0}),
             pickupAvailable: const drift.Value(true),
             pickupRadiusKm: const drift.Value(25.0),
-            serviceAreaJson: jsonEncode({'districts': ['Mumbai']}),
+            serviceAreaJson: jsonEncode({
+              'districts': ['Mumbai']
+            }),
             rating: const drift.Value(4.8),
             cachedAt: now,
           ),
@@ -132,7 +134,9 @@ void main() {
   }
 
   group('Earnings Screen & Cash Ledger Tests', () {
-    testWidgets('1. Summary tiles display Today, This Week, and This Month in rupees', (tester) async {
+    testWidgets(
+        '1. Summary tiles display Today, This Week, and This Month in rupees',
+        (tester) async {
       configureViewport(tester);
       await seedTestData();
 
@@ -157,13 +161,18 @@ void main() {
 
       // Verify amounts: Today = ₹4200 inside tile_today, Week = ₹6600, Month = ₹6600
       expect(
-        find.descendant(of: find.byKey(const Key('tile_today')), matching: find.text('₹4200')),
+        find.descendant(
+            of: find.byKey(const Key('tile_today')),
+            matching: find.text('₹4200')),
         findsOneWidget,
       );
-      expect(find.text('₹6600'), findsNWidgets(2)); // Week and Month both have 6600
+      expect(find.text('₹6600'),
+          findsNWidgets(2)); // Week and Month both have 6600
     });
 
-    testWidgets('2. Received vs. pending split bar visually reflects proportions', (tester) async {
+    testWidgets(
+        '2. Received vs. pending split bar visually reflects proportions',
+        (tester) async {
       configureViewport(tester);
       await seedTestData();
 
@@ -186,7 +195,9 @@ void main() {
       expect(find.textContaining('येणे बाकी: ₹2400'), findsOneWidget);
     });
 
-    testWidgets('3. Pending dues section displayed prominently with recycler contact button', (tester) async {
+    testWidgets(
+        '3. Pending dues section displayed prominently with recycler contact button',
+        (tester) async {
       configureViewport(tester);
       await seedTestData();
 
@@ -213,7 +224,9 @@ void main() {
       expect(find.byKey(const Key('contact_recycler_button')), findsOneWidget);
     });
 
-    testWidgets('4. One-tap "Mark as Cash Received" updates Drift and enqueues to sync queue', (tester) async {
+    testWidgets(
+        '4. One-tap "Mark as Cash Received" updates Drift and enqueues to sync queue',
+        (tester) async {
       configureViewport(tester);
       await seedTestData();
 
@@ -239,11 +252,15 @@ void main() {
       await tester.pumpAndSettle();
 
       // 1. Check Drift table was updated to cash_received
-      final entry = await (db.select(db.localLedger)..where((l) => l.id.equals('ENTRY-002'))).getSingle();
+      final entry = await (db.select(db.localLedger)
+            ..where((l) => l.id.equals('ENTRY-002')))
+          .getSingle();
       expect(entry.paymentMode, 'cash_received');
 
       // 2. Check LocalTransactions was updated to cash_received
-      final tx = await (db.select(db.localTransactions)..where((t) => t.lotId.equals('LOT-BATT-02'))).getSingle();
+      final tx = await (db.select(db.localTransactions)
+            ..where((t) => t.lotId.equals('LOT-BATT-02')))
+          .getSingle();
       expect(tx.paymentStatus, 'cash_received');
 
       // 3. Check SyncQueueEntries has record_cash_payment operation
@@ -254,7 +271,9 @@ void main() {
       expect(find.byKey(const Key('mark_cash_button_ENTRY-002')), findsNothing);
     });
 
-    testWidgets('5. Optional UPI payment QR is hidden by default and only shows on tap', (tester) async {
+    testWidgets(
+        '5. Optional UPI payment QR is hidden by default and only shows on tap',
+        (tester) async {
       configureViewport(tester);
       await seedTestData();
 
@@ -287,7 +306,9 @@ void main() {
       expect(find.textContaining('collector.kabadiwala@upi'), findsOneWidget);
     });
 
-    test('6. Pure-Dart PDF statement generator produces valid PDF bytes and file', () async {
+    test(
+        '6. Pure-Dart PDF statement generator produces valid PDF bytes and file',
+        () async {
       final now = DateTime.now();
       final items = [
         LedgerItemDetail(
@@ -324,7 +345,9 @@ void main() {
       await file.delete();
     });
 
-    test('7. getDetailedOverview strictly deduplicates duplicate ledger entries and deletes redundant rows', () async {
+    test(
+        '7. getDetailedOverview strictly deduplicates duplicate ledger entries and deletes redundant rows',
+        () async {
       const collectorId = 'KC-C-TEST-DUP';
       final now = DateTime.now();
 
@@ -337,7 +360,8 @@ void main() {
               entryType: 'credit',
               amount: 5000.0,
               paymentMode: const drift.Value('cash_received'),
-              description: 'Lot Handover payout (LOT-DUP-1) - 5.0 kg Motors_Magnets',
+              description:
+                  'Lot Handover payout (LOT-DUP-1) - 5.0 kg Motors_Magnets',
               balanceAfter: 5000.0,
               recordedAt: now.subtract(const Duration(seconds: 2)),
               isSynced: const drift.Value(false),
@@ -352,7 +376,8 @@ void main() {
               entryType: 'credit',
               amount: 5000.0,
               paymentMode: const drift.Value('cash_received'),
-              description: 'Lot Handover payout (LOT-DUP-1) - 5.0 kg Motors_Magnets',
+              description:
+                  'Lot Handover payout (LOT-DUP-1) - 5.0 kg Motors_Magnets',
               balanceAfter: 10000.0,
               recordedAt: now,
               isSynced: const drift.Value(false),
@@ -376,6 +401,140 @@ void main() {
           .get();
       expect(rowsInDb.length, equals(1));
       expect(rowsInDb.first.id, equals('LEDG-DUP-002'));
+    });
+
+    testWidgets(
+        'combining 3 saved collector lots writes 1 consolidated lot, caps photos, and marks sources merged',
+        (tester) async {
+      configureViewport(tester);
+      const collectorId = 'KC-C-TEST01';
+      final now = DateTime.now();
+
+      // Three active collector lots, each with 2 photos (6 total -> capped at 4).
+      const lotIds = ['LOT-CMB-1', 'LOT-CMB-2', 'LOT-CMB-3'];
+      const weights = [2.0, 3.0, 4.0];
+      for (var i = 0; i < lotIds.length; i++) {
+        await db.into(db.localTransactions).insert(
+              LocalTransactionsCompanion.insert(
+                lotId: lotIds[i],
+                clientLotUuid: 'uuid-${lotIds[i]}',
+                collectorId: collectorId,
+                category: 'PCB',
+                weightKg: weights[i],
+                quotedPrice: weights[i] * 100,
+                collectionLat: 19.0760,
+                collectionLng: 72.8777,
+                createdAt: now.subtract(Duration(minutes: i + 1)),
+                transactionStatus: const drift.Value('draft'),
+                isSynced: const drift.Value(false),
+              ),
+            );
+
+        await db.into(db.localTraceability).insert(
+              LocalTraceabilityCompanion.insert(
+                id: 'TRACE-${lotIds[i]}',
+                lotId: lotIds[i],
+                photoHashesJson:
+                    jsonEncode(['h${i}a', 'h${i}b', 'h0a']), // h0a repeats
+                weightKg: weights[i],
+                timestamp: now,
+                gpsLat: 19.0760,
+                gpsLng: 72.8777,
+                handoverRefNo: 'HO-${lotIds[i]}',
+                qrPayload: 'kc://lot/${lotIds[i]}',
+                recordHash: 'rh-${lotIds[i]}',
+                prevHash: 'rh-prev-${lotIds[i]}',
+                createdAt: now,
+              ),
+            );
+
+        await db.into(db.syncQueueEntries).insert(
+              SyncQueueEntriesCompanion.insert(
+                clientTxId: 'uuid-${lotIds[i]}',
+                collectorId: collectorId,
+                action: 'create_lot',
+                payloadJson: '{}',
+                clientTimestamp: now,
+                createdAt: now,
+              ),
+            );
+      }
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: EarningsScreen(
+            db: db,
+            collectorId: collectorId,
+            audioService: audioService,
+            locale: 'en',
+            ledgerRepository: ledgerRepo,
+            showAppBar: true,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Switch to the "My Created Lots" tab.
+      await tester.tap(find.textContaining('My Lots').first);
+      await tester.pumpAndSettle();
+
+      // Select all three lots.
+      for (final id in lotIds) {
+        final cb = find.byKey(Key('lot_select_checkbox_$id'));
+        expect(cb, findsOneWidget, reason: 'checkbox for $id must render');
+        await tester.ensureVisible(cb);
+        await tester.pumpAndSettle();
+        await tester.tap(cb);
+        await tester.pumpAndSettle();
+      }
+
+      // The sticky combine bar appears with the summed weight 9.0 kg.
+      expect(find.byKey(const Key('combine_lots_action_bar')), findsOneWidget);
+      expect(find.textContaining('Combine into 1 Lot'), findsOneWidget);
+      expect(find.textContaining('9.0 kg'), findsWidgets);
+
+      await tester.ensureVisible(find.byKey(const Key('btn_combine_lots')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('btn_combine_lots')));
+      await tester.pumpAndSettle(const Duration(seconds: 2));
+
+      // Exactly one new consolidated lot, with summed weight 9.0 kg.
+      final allLots = await db.select(db.localTransactions).get();
+      final merged = allLots.where((l) => l.lotId.contains('-MRG')).toList();
+      expect(merged, hasLength(1),
+          reason: 'combine must create exactly ONE consolidated lot');
+      expect(merged.single.weightKg, 9.0);
+      expect(merged.single.category, 'PCB');
+      expect(merged.single.notes, contains('Combined 3 lots'));
+      expect(merged.single.notes, contains('LOT-CMB-1'));
+      expect(merged.single.notes, contains('LOT-CMB-3'));
+
+      // One outbox entry for the consolidated lot; source rows superseded.
+      final outbox = await db.select(db.syncQueueEntries).get();
+      final mergedOutbox =
+          outbox.where((q) => q.clientTxId == merged.single.lotId).toList();
+      expect(mergedOutbox, hasLength(1));
+
+      // Photos deduplicated across sources and capped at 4. The consolidated
+      // lot is still a draft, so its photo hashes ride in the outbox payload
+      // (a LocalTraceability row is only written at handover time).
+      final mergedPayload =
+          jsonDecode(mergedOutbox.single.payloadJson) as Map<String, dynamic>;
+      final hashes = (mergedPayload['photo_hashes'] as List).cast<String>();
+      expect(hashes.length, lessThanOrEqualTo(4));
+      expect(hashes.toSet().length, hashes.length,
+          reason: 'photo hashes must be deduplicated');
+      for (final id in lotIds) {
+        expect(outbox.where((q) => q.clientTxId == 'uuid-$id'), isEmpty,
+            reason: 'pending outbox row for $id must be removed');
+      }
+
+      // All three source lots are marked merged and leave the active list.
+      for (final id in lotIds) {
+        final src = allLots.firstWhere((l) => l.lotId == id);
+        expect(src.transactionStatus, 'merged');
+      }
     });
   });
 }

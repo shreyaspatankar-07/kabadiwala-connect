@@ -834,4 +834,73 @@ void main() {
     expect(find.byKey(const Key('voice_confirmation_card')), findsOneWidget);
     expect(find.byKey(const Key('btn_voice_confirm_correct')), findsOneWidget);
   });
+
+  testWidgets(
+      '14. Combine as 1 Lot writes one lot with summed weight and itemized notes',
+      (tester) async {
+    final perm = FakePermissionGateway(VoicePermissionStatus.granted);
+    final recorder = FakeAudioRecorder();
+    final api = FakeVoiceApiClient((_, __) async {
+      return const VoiceLotParseResult(
+        transcript: 'plastic 1kg, pcb 2kg, magnet 2kg',
+        category: 'Mixed Plastics',
+        weightKg: 1.0,
+        confidence: 'high',
+        status: 'success',
+        source: 'deterministic',
+        requiresConfirmation: false,
+        items: <ParsedVoiceLotItem>[
+          ParsedVoiceLotItem(
+              category: 'Mixed Plastics',
+              weightKg: 1.0,
+              confidence: 'high',
+              rawSegment: 'plastic 1kg'),
+          ParsedVoiceLotItem(
+              category: 'PCB',
+              weightKg: 2.0,
+              confidence: 'high',
+              rawSegment: 'pcb 2kg'),
+          ParsedVoiceLotItem(
+              category: 'Motors & Magnets',
+              weightKg: 2.0,
+              confidence: 'high',
+              rawSegment: 'magnet 2kg'),
+        ],
+      );
+    });
+
+    await tester.pumpWidget(
+        buildSubject(perm: perm, recorder: recorder, api: api, locale: 'en'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('btn_scan_edge_ai')));
+    await tester.pumpAndSettle();
+
+    await openVoiceSheet(tester);
+    await tester.tap(find.byKey(const Key('btn_voice_stop_and_fill')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('multi_item_voice_card')), findsOneWidget);
+    expect(
+        find.byKey(const Key('btn_multi_item_combine_single')), findsOneWidget);
+    expect(find.textContaining('Combine as 1 Lot'), findsOneWidget);
+
+    await tester
+        .ensureVisible(find.byKey(const Key('btn_multi_item_combine_single')));
+    await tester.tap(find.byKey(const Key('btn_multi_item_combine_single')));
+    await tester.pumpAndSettle(const Duration(seconds: 2));
+
+    final lots = await lotRepo.getOfflineLots();
+    expect(lots, hasLength(1),
+        reason: 'Combine must write ONE consolidated lot, not one per item');
+    expect(lots.single.weightKg, 5.0);
+    expect(lots.single.category, 'Mixed_Plastics');
+    expect(lots.single.notes, contains('Combined batch (3 items)'));
+    expect(lots.single.notes, contains('PCB 2.0 kg'));
+    expect(lots.single.notes, contains('Motors & Magnets 2.0 kg'));
+    expect(lots.single.notes, contains('Mixed Plastics 1.0 kg'));
+
+    // The batch card is cleared after a successful combine+save.
+    expect(find.byKey(const Key('multi_item_voice_card')), findsNothing);
+  });
 }

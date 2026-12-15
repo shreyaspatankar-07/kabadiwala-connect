@@ -17,6 +17,7 @@ class MultiItemVoiceCard extends StatelessWidget {
     required this.onRemoveItem,
     required this.onSaveAll,
     required this.onReRecord,
+    this.onCombineSingleLot,
     this.transcript,
     this.isSaving = false,
   });
@@ -32,6 +33,9 @@ class MultiItemVoiceCard extends StatelessWidget {
   final ValueChanged<int> onRemoveItem;
   final VoidCallback onSaveAll;
   final VoidCallback onReRecord;
+
+  /// Merges every batch item into ONE consolidated lot instead of N lots.
+  final VoidCallback? onCombineSingleLot;
   final String? transcript;
   final bool isSaving;
 
@@ -42,6 +46,9 @@ class MultiItemVoiceCard extends StatelessWidget {
         0.0,
         (acc, item) => acc + (item.weightKg * ratePerKg(item.category)),
       );
+
+  String get _combinedWeightLabel =>
+      '${_combinedWeightKg.toStringAsFixed(_combinedWeightKg.truncateToDouble() == _combinedWeightKg ? 0 : 2)} kg';
 
   @override
   Widget build(BuildContext context) {
@@ -65,6 +72,11 @@ class MultiItemVoiceCard extends StatelessWidget {
         : (isEn ? 'Save All ($count Lots)' : 'सर्व जतन करा ($count लॉट)');
     final reRecordLabel =
         isHi ? 'फिर बोलें' : (isEn ? 'Re-record' : 'पुन्हा बोला');
+    final combineLabel = isHi
+        ? 'एक लॉट में मिलाएं ($_combinedWeightLabel)'
+        : (isEn
+            ? 'Combine as 1 Lot ($_combinedWeightLabel)'
+            : 'एका लॉटमध्ये एकत्र करा ($_combinedWeightLabel)');
 
     return Container(
       key: const Key('multi_item_voice_card'),
@@ -141,8 +153,7 @@ class MultiItemVoiceCard extends StatelessWidget {
                 child: _SummaryTile(
                   icon: Icons.scale_rounded,
                   label: combinedWeightLabel,
-                  value:
-                      '${_combinedWeightKg.toStringAsFixed(_combinedWeightKg.truncateToDouble() == _combinedWeightKg ? 0 : 2)} kg',
+                  value: _combinedWeightLabel,
                 ),
               ),
               const SizedBox(width: 8),
@@ -189,6 +200,29 @@ class MultiItemVoiceCard extends StatelessWidget {
                   ),
                 ),
               ),
+              if (onCombineSingleLot != null)
+                SizedBox(
+                  height: 52,
+                  child: OutlinedButton.icon(
+                    key: const Key('btn_multi_item_combine_single'),
+                    onPressed: isSaving ? null : onCombineSingleLot,
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppTheme.greenGoEarn,
+                      side: const BorderSide(
+                        color: AppTheme.greenGoEarn,
+                        width: 2,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    icon: const Icon(Icons.merge_rounded, size: 20),
+                    label: Text(
+                      combineLabel,
+                      style: const TextStyle(fontWeight: FontWeight.w900),
+                    ),
+                  ),
+                ),
               SizedBox(
                 height: 52,
                 child: OutlinedButton.icon(
@@ -250,7 +284,8 @@ class _MultiItemRow extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  VoiceLocalization.localizedCategoryName(item.category, locale),
+                  VoiceLocalization.localizedCategoryName(
+                      item.category, locale),
                   style: const TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w900,

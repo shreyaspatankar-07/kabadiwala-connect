@@ -63,6 +63,9 @@ class _EarningsScreenState extends State<EarningsScreen> {
   // Multi-select state for bundling "In Possession" pickups into one lot.
   final Set<String> _selectedPickupIds = <String>{};
 
+  // Multi-select state for combining saved collector lots into one lot.
+  final Set<String> _selectedLotIds = <String>{};
+
   @override
   void initState() {
     super.initState();
@@ -133,6 +136,10 @@ class _EarningsScreenState extends State<EarningsScreen> {
       if (mounted) {
         setState(() {
           _collectorLots = lots;
+          // Drop selections for lots that are no longer active.
+          final activeIds =
+              lots.where(_isLotCombinable).map((l) => l.lotId).toSet();
+          _selectedLotIds.removeWhere((id) => !activeIds.contains(id));
         });
       }
     });
@@ -180,6 +187,191 @@ class _EarningsScreenState extends State<EarningsScreen> {
         _selectedPickupIds.addAll(_collectedPickups.map((p) => p.id));
       }
     });
+  }
+
+  /// A saved collector lot can be combined only while it is still active:
+  /// not merged/consolidated already and not yet fully synced+handed over.
+  bool _isLotCombinable(LocalTransaction lot) {
+    final status = lot.transactionStatus;
+    if (status == 'merged' || status == 'consolidated') return false;
+    return true;
+  }
+
+  List<LocalTransaction> get _selectedLots => _collectorLots
+      .where((l) => _selectedLotIds.contains(l.lotId) && _isLotCombinable(l))
+      .toList(growable: false);
+
+  double get _selectedLotsWeightKg =>
+      _selectedLots.fold(0.0, (acc, lot) => acc + lot.weightKg);
+
+  void _toggleLotSelection(LocalTransaction lot) {
+    unawaited(HapticService.selectionClick());
+    setState(() {
+      if (!_selectedLotIds.remove(lot.lotId)) {
+        _selectedLotIds.add(lot.lotId);
+      }
+    });
+  }
+
+  void _toggleSelectAllLots() {
+    unawaited(HapticService.selectionClick());
+    setState(() {
+      final combinable = _collectorLots.where(_isLotCombinable).toList();
+      final allSelected =
+          combinable.isNotEmpty && _selectedLotIds.length == combinable.length;
+      _selectedLotIds.clear();
+      if (!allSelected) {
+        _selectedLotIds.addAll(combinable.map((l) => l.lotId));
+      }
+    });
+  }
+
+  void _clearLotSelection() {
+    setState(_selectedLotIds.clear);
+  }
+
+  /// Merges the selected collector lots into ONE consolidated Drift lot + a
+  /// single sync-outbox entry, then marks every source lot as 'merged' and
+  /// supersedes its still-pending outbox row so nothing is double-counted.
+  Future<void> _combineSelectedLots() async {
+    final sources = _selectedLots;
+    if (sources.length < 2) return;
+
+    unawaited(HapticService.heavyImpact());
+
+    final totalWeightKg = sources.fold(0.0, (acc, lot) => acc + lot.weightKg);
+    final totalQuotedPrice =
+        sources.fold(0.0, (acc, lot) => acc + lot.quotedPrice);
+    final categories = sources.map((l) => l.category).toSet();
+    final combinedCategory =
+        categories.length == 1 ? categories.first : 'Mixed_Plastics';
+
+    // Deduplicated photos across all sources, capped at 4.
+    final photoHashes = <String>[];
+    for (final lot in sources) {
+      final trace = await (widget.db.select(widget.db.localTraceability)
+            ..where((t) => t.lotId.equals(lot.lotId)))
+          .getSingleOrNull();
+      if (trace == null) continue;
+      try {
+        final decoded = jsonDecode(trace.photoHashesJson);
+        if (decoded is List) {
+          for (final h in decoded) {
+            final hash = h.toString();
+            if (hash.isEmpty || photoHashes.contains(hash)) continue;
+            if (photoHashes.length >= 4) break;
+            photoHashes.add(hash);
+          }
+        }
+      } catch (_) {}
+      if (photoHashes.length >= 4) break;
+    }
+
+    final manifestParts = sources
+        .map((l) =>
+            '${l.lotId} (${l.category} ${l.weightKg.toStringAsFixed(1)} kg)')
+        .toList(growable: false);
+    final manifestNote =
+        'Combined ${sources.length} lots: ${manifestParts.join(', ')}';
+
+    final now = DateTime.now();
+    final mergedLotId =
+        'KC-MH-${now.year.toString().substring(2)}${now.month.toString().padLeft(2, '0')}-MRG${now.microsecondsSinceEpoch.toString().substring(10)}';
+
+    await widget.db.transaction(() async {
+      // 1. Insert the consolidated lot.
+      await widget.db.into(widget.db.localTransactions).insert(
+            LocalTransactionsCompanion.insert(
+              lotId: mergedLotId,
+              clientLotUuid: mergedLotId,
+              collectorId: _activeCollectorId,
+              category: combinedCategory,
+              weightKg: totalWeightKg,
+              quotedPrice: totalQuotedPrice,
+              collectionLat: sources.first.collectionLat,
+              collectionLng: sources.first.collectionLng,
+              createdAt: now,
+              paymentStatus: const Value('pending'),
+              transactionStatus: const Value('draft'),
+              isSynced: const Value(false),
+              notes: Value(manifestNote),
+            ),
+          );
+
+      // 2. Queue ONE outbox entry for the consolidated lot.
+      await widget.db.into(widget.db.syncQueueEntries).insert(
+            SyncQueueEntriesCompanion.insert(
+              clientTxId: mergedLotId,
+              collectorId: _activeCollectorId,
+              action: 'create_lot',
+              payloadJson: jsonEncode({
+                'client_lot_id': mergedLotId,
+                'client_tx_id': mergedLotId,
+                'lot_id': mergedLotId,
+                'collector_id': _activeCollectorId,
+                'category': combinedCategory,
+                'weight_kg': totalWeightKg,
+                'quoted_price': totalQuotedPrice,
+                'collection_lat': sources.first.collectionLat,
+                'collection_lng': sources.first.collectionLng,
+                'latitude': sources.first.collectionLat,
+                'longitude': sources.first.collectionLng,
+                'photo_hashes': photoHashes,
+                'notes': manifestNote,
+                'created_at': now.toIso8601String(),
+              }),
+              clientTimestamp: now,
+              createdAt: now,
+              status: const Value('pending'),
+            ),
+          );
+
+      // 3. Mark every source lot merged and supersede its pending outbox row.
+      for (final lot in sources) {
+        await (widget.db.update(widget.db.localTransactions)
+              ..where((t) => t.lotId.equals(lot.lotId)))
+            .write(
+          LocalTransactionsCompanion(
+            transactionStatus: const Value('merged'),
+            notes: Value(
+              '${lot.notes == null || lot.notes!.isEmpty ? '' : '${lot.notes} | '}Consolidated into $mergedLotId',
+            ),
+          ),
+        );
+
+        // Remove any unsynced outbox row so the source lot is never pushed.
+        await (widget.db.delete(widget.db.syncQueueEntries)
+              ..where((q) =>
+                  q.clientTxId.equals(lot.clientLotUuid) &
+                  q.status.isIn(const ['pending', 'failed'])))
+            .go();
+      }
+    });
+
+    if (!mounted) return;
+    setState(_selectedLotIds.clear);
+
+    unawaited(widget.audioService.speakCustomText(
+      widget.locale == 'hi'
+          ? 'लॉट एक में मिला दिए गए, ${totalWeightKg.toStringAsFixed(1)} किलो'
+          : (widget.locale == 'en'
+              ? 'Lots combined into one, ${totalWeightKg.toStringAsFixed(1)} kilograms'
+              : 'लॉट एकत्र केले, ${totalWeightKg.toStringAsFixed(1)} किलो'),
+      localeOverride: widget.locale,
+    ));
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        key: const Key('lots_combined_snackbar'),
+        content: Text(
+          'Combined ${sources.length} lots into 1 (${totalWeightKg.toStringAsFixed(1)} kg)',
+        ),
+        backgroundColor: AppTheme.greenGoEarn,
+        duration: const Duration(seconds: 4),
+      ),
+    );
+
+    await _loadOverview();
   }
 
   Future<void> _openBundledLot() async {
@@ -784,9 +976,11 @@ class _EarningsScreenState extends State<EarningsScreen> {
         ],
       ),
       body: bodyContent,
-      bottomNavigationBar: _selectedPickupIds.isEmpty
-          ? null
-          : _buildBundledActionBar(widget.locale),
+      bottomNavigationBar: _selectedLots.length >= 2
+          ? _buildCombineLotsActionBar(widget.locale)
+          : (_selectedPickupIds.isEmpty
+              ? null
+              : _buildBundledActionBar(widget.locale)),
     );
   }
 
@@ -850,6 +1044,96 @@ class _EarningsScreenState extends State<EarningsScreen> {
                   style: const TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w900,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCombineLotsActionBar(String locale) {
+    final isMr = locale == 'mr';
+    final isHi = locale == 'hi';
+    final selected = _selectedLots;
+    final count = selected.length;
+    final weightLabel = _selectedLotsWeightKg.toStringAsFixed(1);
+    final label = isMr
+        ? 'एका लॉटमध्ये एकत्र करा ($count लॉट • $weightLabel kg)'
+        : (isHi
+            ? 'एक लॉट में एक साथ करें ($count लॉट • $weightLabel kg)'
+            : 'Combine into 1 Lot ($count Lots • $weightLabel kg)');
+
+    return SafeArea(
+      child: Container(
+        key: const Key('combine_lots_action_bar'),
+        padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          border: Border(top: BorderSide(color: Colors.grey.shade300)),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.08),
+              blurRadius: 10,
+              offset: const Offset(0, -3),
+            ),
+          ],
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              selected.map((l) => l.lotId).join(', '),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                color: AppTheme.textMuted,
+              ),
+            ),
+            const SizedBox(height: 8),
+            SizedBox(
+              height: 56,
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                key: const Key('btn_combine_lots'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppTheme.greenGoEarn,
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                ),
+                onPressed: _combineSelectedLots,
+                icon: const Icon(Icons.merge_type_rounded, size: 22),
+                label: Text(
+                  label,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 6),
+            SizedBox(
+              height: 36,
+              width: double.infinity,
+              child: TextButton(
+                key: const Key('btn_clear_lot_selection'),
+                onPressed: _clearLotSelection,
+                child: Text(
+                  isMr
+                      ? 'निवड रद्द करा'
+                      : (isHi ? 'चयन हटाएं' : 'Clear selection'),
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                    color: AppTheme.textMuted,
                   ),
                 ),
               ),
@@ -954,6 +1238,34 @@ class _EarningsScreenState extends State<EarningsScreen> {
           ),
           const SizedBox(height: 10),
           ..._collectorLots.map((lot) => _buildLotCard(lot, locale)),
+          if (_collectorLots.where(_isLotCombinable).length >= 2)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: ActionChip(
+                  key: const Key('chip_select_all_lots'),
+                  avatar: Icon(
+                    _selectedLotIds.length ==
+                            _collectorLots.where(_isLotCombinable).length
+                        ? Icons.check_box_rounded
+                        : Icons.check_box_outline_blank_rounded,
+                    size: 18,
+                    color: AppTheme.greenGoEarn,
+                  ),
+                  label: Text(
+                    isMr
+                        ? 'सर्व लॉट निवडा'
+                        : (isHi ? 'सभी लॉट चुनें' : 'Select All Lots'),
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  onPressed: _toggleSelectAllLots,
+                ),
+              ),
+            ),
         ],
       ],
     );
@@ -1210,18 +1522,25 @@ class _EarningsScreenState extends State<EarningsScreen> {
     final categoryDisplay = _getCategoryDisplayName(lot.category);
     final dateStr =
         '${lot.createdAt.day}/${lot.createdAt.month}/${lot.createdAt.year} ${lot.createdAt.hour.toString().padLeft(2, '0')}:${lot.createdAt.minute.toString().padLeft(2, '0')}';
+    final isCombinable = _isLotCombinable(lot);
+    final isLotSelected = _selectedLotIds.contains(lot.lotId);
 
     return Container(
+      key: Key('collector_lot_card_${lot.lotId}'),
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: isLotSelected ? const Color(0xFFF0FDF4) : Colors.white,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
-            color: isAwaitingCollectorConfirm
+            color: isLotSelected
                 ? AppTheme.greenGoEarn
-                : (isPending ? const Color(0xFFFBBF24) : Colors.grey.shade200),
-            width: isAwaitingCollectorConfirm ? 2.0 : 1.5),
+                : (isAwaitingCollectorConfirm
+                    ? AppTheme.greenGoEarn
+                    : (isPending
+                        ? const Color(0xFFFBBF24)
+                        : Colors.grey.shade200)),
+            width: isLotSelected || isAwaitingCollectorConfirm ? 2.0 : 1.5),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.04),
@@ -1235,6 +1554,27 @@ class _EarningsScreenState extends State<EarningsScreen> {
         children: [
           Row(
             children: [
+              if (isCombinable) ...[
+                SizedBox(
+                  width: 40,
+                  height: 40,
+                  child: InkWell(
+                    key: Key('lot_select_checkbox_${lot.lotId}'),
+                    borderRadius: BorderRadius.circular(10),
+                    onTap: () => _toggleLotSelection(lot),
+                    child: Icon(
+                      isLotSelected
+                          ? Icons.check_box_rounded
+                          : Icons.check_box_outline_blank_rounded,
+                      color: isLotSelected
+                          ? AppTheme.greenGoEarn
+                          : AppTheme.textMuted,
+                      size: 26,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 4),
+              ],
               Container(
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(

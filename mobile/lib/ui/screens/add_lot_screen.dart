@@ -2293,6 +2293,142 @@ class _AddLotScreenState extends State<AddLotScreen> {
     }
   }
 
+  /// Merges every batch voice item into ONE consolidated Drift lot + outbox
+  /// entry, instead of N separate lots.
+  Future<void> _saveCombinedBatchVoiceLot() async {
+    if (_isSavingBatch) return;
+    final items = List<ParsedVoiceLotItem>.of(_batchVoiceItems);
+    if (items.length < 2) return;
+
+    if (_currentPhotos.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            widget.locale == 'hi'
+                ? 'पहले कम से कम एक फोटो लें'
+                : (widget.locale == 'en'
+                    ? 'Capture at least one photo first'
+                    : 'प्रथम किमान एक फोटो घ्या'),
+          ),
+          backgroundColor: AppTheme.dangerRed,
+        ),
+      );
+      return;
+    }
+
+    setState(() {
+      _isSavingBatch = true;
+    });
+
+    try {
+      final lat = _currentLocation?.latitude ?? 19.6967;
+      final lng = _currentLocation?.longitude ?? 72.7699;
+      final photoHashes = _currentPhotos.map((p) => p.sha256Hash).toList();
+      final effectiveCollectorId = widget.collectorId ??
+          (_activeCollectorId != 'KC-C-COLLECTOR'
+              ? _activeCollectorId
+              : await SessionService.getOrCreateCollectorId());
+
+      // Sum weight and payout across every parsed item.
+      var totalWeightKg = 0.0;
+      var totalPayout = 0.0;
+      final categories = <String>{};
+      final manifestParts = <String>[];
+      for (final item in items) {
+        final category = item.normalizedCategory;
+        final weight = item.validWeightKg;
+        if (category == null || weight == null || weight <= 0) continue;
+        totalWeightKg += weight;
+        totalPayout += weight * _ratePerKgFor(category);
+        categories.add(category);
+        manifestParts.add(
+          '${VoiceLocalization.localizedCategoryName(category, 'en')} '
+          '${weight.toStringAsFixed(1)} kg',
+        );
+      }
+
+      if (manifestParts.isEmpty || totalWeightKg <= 0) return;
+
+      // Shared canonical category when every item matches, else Mixed Plastics.
+      final combinedCategory =
+          categories.length == 1 ? categories.first : 'Mixed_Plastics';
+      final manifestNote = 'Combined batch (${manifestParts.length} items): '
+          '${manifestParts.join(', ')}';
+
+      final draft = LotItemDraft(
+        id: 'ITEM_COMBINED_${DateTime.now().microsecondsSinceEpoch}',
+        category: combinedCategory,
+        subCategory: null,
+        condition: _selectedCondition,
+        weightKg: totalWeightKg,
+        weightUnit: 'kg',
+        unitPrice: totalWeightKg > 0 ? totalPayout / totalWeightKg : 0.0,
+        minPricePerKg: _rates[combinedCategory]?.minPrice ?? 90.0,
+        maxPricePerKg: _rates[combinedCategory]?.maxPrice ?? 110.0,
+        photos: List<ProcessedPhoto>.from(_currentPhotos),
+      );
+
+      final createdLot = await widget.lotRepository.createLotOffline(
+        collectorId: effectiveCollectorId,
+        category: combinedCategory,
+        weightKg: totalWeightKg,
+        quotedPrice: totalPayout,
+        latitude: lat,
+        longitude: lng,
+        photoHashes: photoHashes,
+        items: [draft],
+        condition: _selectedCondition.dbValue,
+        notes: manifestNote,
+      );
+      widget.onLotSaved?.call(createdLot);
+
+      await HapticService.heavyImpact();
+
+      if (!mounted) return;
+      setState(() {
+        _batchVoiceItems = const [];
+        _voiceResult = null;
+        _voiceConfirmed = false;
+        _voicePhase = VoiceIntakePhase.idle;
+        _voiceBannerMessage = null;
+        _voiceClarificationPrompt = null;
+        _voiceFieldsComplete = false;
+        _currentPhotos.clear();
+        _weightInputString = '0';
+        _manualWeightController.text = '0';
+      });
+
+      unawaited(widget.audioService.speakCustomText(
+        widget.locale == 'hi'
+            ? 'संयुक्त लॉट सहेजा गया, ${totalWeightKg.toStringAsFixed(1)} किलो'
+            : (widget.locale == 'en'
+                ? 'Combined lot saved, ${totalWeightKg.toStringAsFixed(1)} kilograms'
+                : 'एकत्रित लॉट जतन झाला, ${totalWeightKg.toStringAsFixed(1)} किलो'),
+        localeOverride: widget.locale,
+      ));
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          key: const Key('combined_batch_saved_snackbar'),
+          content: Text(
+            'Saved 1 combined lot (${totalWeightKg.toStringAsFixed(1)} kg) to sync queue',
+          ),
+          backgroundColor: AppTheme.greenGoEarn,
+          duration: const Duration(seconds: 4),
+        ),
+      );
+    } catch (e) {
+      // ignore: avoid_print
+      print('[AddLotScreen] Combined batch save failed: $e');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isSavingBatch = false;
+        });
+      }
+    }
+  }
+
   Widget _buildDualIntakeButtons(String locale) {
     final isProcessing = _voicePhase == VoiceIntakePhase.processing;
     return Row(
@@ -2658,6 +2794,9 @@ class _AddLotScreenState extends State<AddLotScreen> {
           onRemoveItem: _removeBatchVoiceItem,
           onSaveAll: () {
             unawaited(_saveBatchVoiceLots());
+          },
+          onCombineSingleLot: () {
+            unawaited(_saveCombinedBatchVoiceLot());
           },
           onReRecord: _handleVoiceIntakeTap,
         ),
