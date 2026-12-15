@@ -11,7 +11,7 @@ import re
 import unicodedata
 from dataclasses import dataclass
 
-from app.schemas.voice import VoiceLotParseResponse
+from app.schemas.voice import VoiceLotItem, VoiceLotParseResponse
 
 MAX_VALID_WEIGHT_KG = 10000.0
 
@@ -308,6 +308,9 @@ _CATEGORY_KEYWORDS: tuple[tuple[str, tuple[str, ...]], ...] = (
             "मोटर",
             "चुंबक",
             "मॅग्नेट",
+            "मैगनेट",
+            "मैग्नेट",
+            "मैगनेट्स",
             "motors",
             "motor",
             "magnets",
@@ -521,21 +524,80 @@ def _extract_category(norm_text: str) -> tuple[str | None, bool]:
     return None, False
 
 
-def parse_voice_transcript(transcript: str) -> VoiceLotParseResponse:
-    """Deterministically parse a multilingual voice transcript into lot fields."""
-    cleaned_raw = unicodedata.normalize("NFC", transcript or "").strip()
-    if not cleaned_raw:
-        return VoiceLotParseResponse(
-            transcript="",
-            category=None,
-            weight_kg=None,
-            confidence="low",
-            status="failed",
-            source="deterministic",
-            requires_confirmation=True,
-            clarification_prompt="Could not hear any speech. Please speak the item and weight clearly.",
-        )
+_CLAUSE_SPLIT_PATTERN = re.compile(
+    r"\s*(?:[,;।]|\band\b|\bplus\b|"
+    r"(?:(?<=^)|(?<=\s))(?:आणि|आणी|व|और|तथा)(?=\s|$))\s*",
+    re.IGNORECASE,
+)
 
+
+def _split_clauses(raw_text: str) -> list[str]:
+    """Split a multi-item utterance on commas, 'and'/'plus' and Marathi/Hindi conjunctions."""
+    parts = [part.strip() for part in _CLAUSE_SPLIT_PATTERN.split(raw_text)]
+    return [part for part in parts if part] or [raw_text.strip()]
+
+
+def _split_material_weight_pairs(norm_text: str) -> list[str]:
+    """Split one clause holding several '<material> <weight>' pairs and no separator.
+
+    Only splits when at least two *distinct* canonical categories are present, so
+    a normal single-item sentence is always returned untouched.
+    """
+    first_position: dict[str, int] = {}
+    for canonical, keywords in _CATEGORY_KEYWORDS:
+        match = _token_boundary_pattern(keywords).search(norm_text)
+        if match is not None:
+            first_position.setdefault(canonical, match.start())
+
+    if len(first_position) < 2:
+        return [norm_text]
+
+    boundaries = sorted(set(first_position.values()))
+    boundaries[0] = 0  # keep any leading weight with the first item
+
+    segments: list[str] = []
+    for index, start in enumerate(boundaries):
+        end = boundaries[index + 1] if index + 1 < len(boundaries) else len(norm_text)
+        segment = norm_text[start:end].strip()
+        if segment:
+            segments.append(segment)
+    return segments or [norm_text]
+
+
+def _clause_segments(clause_raw: str) -> list[str]:
+    """Expand one raw clause into one or more independently parseable segments."""
+    norm_text = _normalize_numbers(_normalize_text(clause_raw))
+    segments = _split_material_weight_pairs(norm_text)
+    return segments if len(segments) > 1 else [clause_raw]
+
+
+def _extract_multi_items(clauses: list[str]) -> list[VoiceLotItem]:
+    """Parse each clause/segment independently, keeping only complete items."""
+    items: list[VoiceLotItem] = []
+    for clause in clauses:
+        for segment in _clause_segments(clause):
+            segment = segment.strip()
+            if not segment:
+                continue
+            parsed = _parse_single_text(segment)
+            if (
+                parsed.category is not None
+                and parsed.weight_kg is not None
+                and parsed.weight_kg > 0
+            ):
+                items.append(
+                    VoiceLotItem(
+                        category=parsed.category,
+                        weight_kg=parsed.weight_kg,
+                        confidence=parsed.confidence,
+                        raw_segment=segment,
+                    )
+                )
+    return items
+
+
+def _parse_single_text(cleaned_raw: str) -> VoiceLotParseResponse:
+    """Parse exactly one item from a transcript using the deterministic rules."""
     norm_text = _normalize_text(cleaned_raw)
     norm_text = _normalize_numbers(norm_text)
 
@@ -615,3 +677,56 @@ def parse_voice_transcript(transcript: str) -> VoiceLotParseResponse:
         requires_confirmation=True,
         clarification_prompt="Could not identify e-waste category or weight. Please try again.",
     )
+
+
+def parse_voice_transcript(transcript: str) -> VoiceLotParseResponse:
+    """Deterministically parse a multilingual voice transcript into lot fields.
+
+    Backward compatible: the top-level ``category``/``weight_kg``/``status``
+    fields behave exactly as before for single-item utterances. A new additive
+    ``items`` list carries the batch view when the collector clearly speaks
+    several material + weight pairs in one recording.
+    """
+    cleaned_raw = unicodedata.normalize("NFC", transcript or "").strip()
+    if not cleaned_raw:
+        return VoiceLotParseResponse(
+            transcript="",
+            category=None,
+            weight_kg=None,
+            confidence="low",
+            status="failed",
+            source="deterministic",
+            requires_confirmation=True,
+            clarification_prompt="Could not hear any speech. Please speak the item and weight clearly.",
+            items=[],
+        )
+
+    clauses = _split_clauses(cleaned_raw)
+    items = _extract_multi_items(clauses)
+    if len(items) >= 2:
+        first = items[0]
+        return VoiceLotParseResponse(
+            transcript=cleaned_raw,
+            category=first.category,
+            weight_kg=first.weight_kg,
+            confidence="high",
+            status="success",
+            source="deterministic",
+            requires_confirmation=True,
+            clarification_prompt=None,
+            items=items,
+        )
+
+    # Fewer than two complete items: keep the original single-item behaviour and
+    # expose at most one item, so incomplete batches are never half-applied.
+    result = _parse_single_text(cleaned_raw)
+    if result.category is not None and result.weight_kg is not None:
+        result.items = [
+            VoiceLotItem(
+                category=result.category,
+                weight_kg=result.weight_kg,
+                confidence=result.confidence,
+                raw_segment=cleaned_raw,
+            )
+        ]
+    return result

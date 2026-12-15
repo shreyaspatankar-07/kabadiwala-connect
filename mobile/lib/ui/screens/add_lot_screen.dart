@@ -27,6 +27,7 @@ import '../widgets/big_keypad.dart';
 import '../widgets/big_tile.dart';
 import '../widgets/camera_capture_card.dart';
 import '../widgets/condition_chips.dart';
+import '../widgets/multi_item_voice_card.dart';
 import '../widgets/reference_weight_helper.dart';
 import '../widgets/speaker_button.dart';
 import '../widgets/value_estimate_card.dart';
@@ -143,6 +144,10 @@ class _AddLotScreenState extends State<AddLotScreen> {
   VoiceIntakePhase _voicePhase = VoiceIntakePhase.idle;
   VoiceLotParseResult? _voiceResult;
   bool _voiceConfirmed = false;
+  // Batch (multi-item) voice intake. Non-empty only when the last response
+  // parsed into >= 2 complete items; otherwise the single-item flow runs.
+  List<ParsedVoiceLotItem> _batchVoiceItems = const [];
+  bool _isSavingBatch = false;
   // Voice strictly overrides Edge AI: once Voice or a manual tap has chosen a
   // category, Edge AI may no longer pre-fill, overwrite or re-flag it.
   bool _categoryChosenByUser = false;
@@ -1917,6 +1922,27 @@ class _AddLotScreenState extends State<AddLotScreen> {
     required VoiceLotParseResult result,
     required int weightRevAtStart,
   }) {
+    // --- Batch (multi-item) voice intake ---------------------------------
+    // A valid batch renders MultiItemVoiceCard and bypasses the single-item
+    // confirmation flow entirely. Anything else falls through unchanged.
+    if (result.isValidMultiItemBatch) {
+      final responseId = ++_voiceResponseSeq;
+      setState(() {
+        _voicePhase = VoiceIntakePhase.result;
+        _voiceResult = null;
+        _voiceConfirmed = false;
+        _voiceBannerMessage = null;
+        _voiceClarificationPrompt = null;
+        _voiceFieldsComplete = false;
+        _batchVoiceItems = List<ParsedVoiceLotItem>.of(result.items);
+      });
+      if (_lastSpokenVoiceResponseId != responseId) {
+        _lastSpokenVoiceResponseId = responseId;
+        unawaited(_speakBatchSummary(_batchVoiceItems));
+      }
+      return;
+    }
+
     final normalizedCat = result.normalizedCategory;
     final validWeight = result.validWeightKg;
 
@@ -1930,6 +1956,9 @@ class _AddLotScreenState extends State<AddLotScreen> {
       _voiceResult = result;
       _voiceConfirmed = false;
       _voiceBannerMessage = null;
+      // Any non-batch response drops a previously parsed batch so the two
+      // intake modes can never be on screen at the same time.
+      _batchVoiceItems = const [];
 
       // --- 1. Voice strictly overrides Edge AI -----------------------------
       // A valid voice category is applied immediately and unconditionally.
@@ -2096,6 +2125,171 @@ class _AddLotScreenState extends State<AddLotScreen> {
       );
     } catch (_) {
       // Never block lot intake if TTS or language pack fails
+    }
+  }
+
+  double _ratePerKgFor(String category) => _rates[category]?.unitPrice ?? 100.0;
+
+  void _removeBatchVoiceItem(int index) {
+    if (index < 0 || index >= _batchVoiceItems.length) return;
+    setState(() {
+      _batchVoiceItems = List<ParsedVoiceLotItem>.of(_batchVoiceItems)
+        ..removeAt(index);
+      // Down to a single item -> hand back to the single-item flow cleanly.
+      if (_batchVoiceItems.length < 2) {
+        _batchVoiceItems = const [];
+        _voicePhase = VoiceIntakePhase.idle;
+        _voiceResult = null;
+      }
+    });
+    unawaited(HapticService.selectionClick());
+  }
+
+  String _batchSummaryText(List<ParsedVoiceLotItem> items) {
+    final count = items.length;
+    final payout = items
+        .fold<double>(
+          0.0,
+          (acc, item) => acc + (item.weightKg * _ratePerKgFor(item.category)),
+        )
+        .round();
+    switch (widget.locale) {
+      case 'hi':
+        return '$count आइटम, कुल अनुमानित $payout रुपये। सभी सहेजें?';
+      case 'en':
+        return '$count items, combined estimated payout $payout rupees. Save all?';
+      default:
+        return '$count वस्तू, एकूण अंदाजे $payout रुपये. सर्व जतन करायचे?';
+    }
+  }
+
+  Future<void> _speakBatchSummary(List<ParsedVoiceLotItem> items) async {
+    if (items.length < 2) return;
+    try {
+      await widget.audioService.speakCustomText(
+        _batchSummaryText(items),
+        localeOverride: widget.locale,
+      );
+    } catch (_) {
+      // Never block lot intake if TTS or language pack fails
+    }
+  }
+
+  /// Saves one Drift lot per batch item in a single tap, reusing the captured
+  /// photos, GPS fix and active recycler/collector selection for every lot.
+  Future<void> _saveBatchVoiceLots() async {
+    if (_isSavingBatch) return;
+    final items = List<ParsedVoiceLotItem>.of(_batchVoiceItems);
+    if (items.length < 2) return;
+
+    if (_currentPhotos.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            widget.locale == 'hi'
+                ? 'पहले कम से कम एक फोटो लें'
+                : (widget.locale == 'en'
+                    ? 'Capture at least one photo first'
+                    : 'प्रथम किमान एक फोटो घ्या'),
+          ),
+          backgroundColor: AppTheme.dangerRed,
+        ),
+      );
+      return;
+    }
+
+    setState(() {
+      _isSavingBatch = true;
+    });
+
+    try {
+      final lat = _currentLocation?.latitude ?? 19.6967;
+      final lng = _currentLocation?.longitude ?? 72.7699;
+      final photoHashes = _currentPhotos.map((p) => p.sha256Hash).toList();
+      final effectiveCollectorId = widget.collectorId ??
+          (_activeCollectorId != 'KC-C-COLLECTOR'
+              ? _activeCollectorId
+              : await SessionService.getOrCreateCollectorId());
+
+      final saved = <String>[];
+      for (final item in items) {
+        final category = item.normalizedCategory;
+        final weight = item.validWeightKg;
+        if (category == null || weight == null || weight <= 0) continue;
+
+        final draft = LotItemDraft(
+          id: 'ITEM_BATCH_${DateTime.now().microsecondsSinceEpoch}_${saved.length}',
+          category: category,
+          subCategory: null,
+          condition: _selectedCondition,
+          weightKg: weight,
+          weightUnit: 'kg',
+          unitPrice: _ratePerKgFor(category),
+          minPricePerKg: _rates[category]?.minPrice ?? 90.0,
+          maxPricePerKg: _rates[category]?.maxPrice ?? 110.0,
+          photos: List<ProcessedPhoto>.from(_currentPhotos),
+        );
+
+        final createdLot = await widget.lotRepository.createLotOffline(
+          collectorId: effectiveCollectorId,
+          category: category,
+          weightKg: weight,
+          quotedPrice: draft.estimatedTotalValue,
+          latitude: lat,
+          longitude: lng,
+          photoHashes: photoHashes,
+          items: [draft],
+          condition: _selectedCondition.dbValue,
+          notes: item.rawSegment.isNotEmpty
+              ? 'Batch voice intake: ${item.rawSegment}'
+              : null,
+        );
+        saved.add(createdLot.lotId);
+        widget.onLotSaved?.call(createdLot);
+      }
+
+      await HapticService.heavyImpact();
+
+      if (!mounted) return;
+      setState(() {
+        _batchVoiceItems = const [];
+        _voiceResult = null;
+        _voiceConfirmed = false;
+        _voicePhase = VoiceIntakePhase.idle;
+        _voiceBannerMessage = null;
+        _voiceClarificationPrompt = null;
+        _voiceFieldsComplete = false;
+        _currentPhotos.clear();
+        _weightInputString = '0';
+        _manualWeightController.text = '0';
+      });
+
+      unawaited(widget.audioService.speakCustomText(
+        widget.locale == 'hi'
+            ? '${saved.length} लॉट सहेजे गए'
+            : (widget.locale == 'en'
+                ? '${saved.length} lots saved'
+                : '${saved.length} लॉट जतन झाले'),
+        localeOverride: widget.locale,
+      ));
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          key: const Key('batch_saved_snackbar'),
+          content: Text('Saved ${saved.length} lots to sync queue'),
+          backgroundColor: AppTheme.greenGoEarn,
+          duration: const Duration(seconds: 4),
+        ),
+      );
+    } catch (e) {
+      // ignore: avoid_print
+      print('[AddLotScreen] Batch voice save failed: $e');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isSavingBatch = false;
+        });
+      }
     }
   }
 
@@ -2448,6 +2642,24 @@ class _AddLotScreenState extends State<AddLotScreen> {
               ),
             ],
           ),
+        ),
+      );
+    }
+
+    if (_batchVoiceItems.length >= 2) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 12),
+        child: MultiItemVoiceCard(
+          locale: locale,
+          items: _batchVoiceItems,
+          transcript: null,
+          isSaving: _isSavingBatch,
+          ratePerKg: _ratePerKgFor,
+          onRemoveItem: _removeBatchVoiceItem,
+          onSaveAll: () {
+            unawaited(_saveBatchVoiceLots());
+          },
+          onReRecord: _handleVoiceIntakeTap,
         ),
       );
     }

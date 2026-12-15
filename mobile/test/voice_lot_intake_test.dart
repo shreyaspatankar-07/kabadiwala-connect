@@ -694,4 +694,144 @@ void main() {
     // No "is it correct?" re-prompt of any kind.
     expect(audio.spokenCount, 1);
   });
+
+  testWidgets(
+      '12. 3-item batch renders MultiItemVoiceCard and Save All writes 3 lots',
+      (tester) async {
+    final perm = FakePermissionGateway(VoicePermissionStatus.granted);
+    final recorder = FakeAudioRecorder();
+    final api = FakeVoiceApiClient((_, __) async {
+      return const VoiceLotParseResult(
+        transcript: 'plastic 2kg, magnet 1kg, crt 5kg',
+        category: 'Mixed Plastics',
+        weightKg: 2.0,
+        confidence: 'high',
+        status: 'success',
+        source: 'deterministic',
+        requiresConfirmation: false,
+        items: <ParsedVoiceLotItem>[
+          ParsedVoiceLotItem(
+              category: 'Mixed Plastics',
+              weightKg: 2.0,
+              confidence: 'high',
+              rawSegment: 'plastic 2kg'),
+          ParsedVoiceLotItem(
+              category: 'Motors & Magnets',
+              weightKg: 1.0,
+              confidence: 'high',
+              rawSegment: 'magnet 1kg'),
+          ParsedVoiceLotItem(
+              category: 'CRT',
+              weightKg: 5.0,
+              confidence: 'high',
+              rawSegment: 'crt 5kg'),
+        ],
+      );
+    });
+
+    await tester.pumpWidget(
+        buildSubject(perm: perm, recorder: recorder, api: api, locale: 'en'));
+    await tester.pumpAndSettle();
+
+    // A captured photo is required before the batch can be saved.
+    await tester.tap(find.byKey(const Key('btn_scan_edge_ai')));
+    await tester.pumpAndSettle();
+
+    await openVoiceSheet(tester);
+    await tester.tap(find.byKey(const Key('btn_voice_stop_and_fill')));
+    await tester.pumpAndSettle();
+
+    // Batch card replaces the single-item confirmation card entirely.
+    expect(find.byKey(const Key('multi_item_voice_card')), findsOneWidget);
+    expect(find.byKey(const Key('voice_confirmation_card')), findsNothing);
+    expect(find.text('Batch Voice Intake (3 Items)'), findsOneWidget);
+    expect(find.byKey(const Key('multi_item_row_0')), findsOneWidget);
+    expect(find.byKey(const Key('multi_item_row_1')), findsOneWidget);
+    expect(find.byKey(const Key('multi_item_row_2')), findsOneWidget);
+
+    // Combined weight 2 + 1 + 5 = 8 kg.
+    expect(find.text('8 kg'), findsOneWidget);
+
+    // Each row shows its own payout; the summary tile shows their sum.
+    int rowPayout(int index) {
+      final texts = tester.widgetList<Text>(
+        find.descendant(
+          of: find.byKey(Key('multi_item_row_$index')),
+          matching: find.byType(Text),
+        ),
+      );
+      for (final t in texts) {
+        final match = RegExp(r'₹(\d+)').firstMatch(t.data ?? '');
+        if (match != null) return int.parse(match.group(1)!);
+      }
+      return -1;
+    }
+
+    final p0 = rowPayout(0);
+    final p1 = rowPayout(1);
+    final p2 = rowPayout(2);
+    expect(p0, greaterThan(0));
+    expect(p1, greaterThan(0));
+    expect(p2, greaterThan(0));
+    expect(find.text('₹${p0 + p1 + p2}'), findsOneWidget);
+
+    // Save All writes one Drift lot per batch item.
+    expect(find.byKey(const Key('btn_multi_item_save_all')), findsOneWidget);
+    expect(find.text('Save All (3 Lots)'), findsOneWidget);
+    await tester
+        .ensureVisible(find.byKey(const Key('btn_multi_item_save_all')));
+    await tester.tap(find.byKey(const Key('btn_multi_item_save_all')));
+    await tester.pumpAndSettle();
+
+    final lots = await lotRepo.getOfflineLots();
+    expect(lots.length, 3);
+    expect(lots.map((l) => l.category).toSet(),
+        {'Mixed_Plastics', 'Motors_Magnets', 'CRT'});
+    expect(lots.map((l) => l.weightKg).toSet(), {2.0, 1.0, 5.0});
+    // Batch card is cleared after a successful save.
+    expect(find.byKey(const Key('multi_item_voice_card')), findsNothing);
+  });
+
+  testWidgets(
+      '13. Incomplete multi-item response falls back to the single-item card',
+      (tester) async {
+    final perm = FakePermissionGateway(VoicePermissionStatus.granted);
+    final recorder = FakeAudioRecorder();
+    final api = FakeVoiceApiClient((_, __) async {
+      return const VoiceLotParseResult(
+        transcript: 'plastic 2kg, magnet',
+        category: 'Mixed Plastics',
+        weightKg: 2.0,
+        confidence: 'medium',
+        status: 'partial',
+        source: 'deterministic',
+        requiresConfirmation: true,
+        // Second item has no usable weight, so the batch is NOT valid.
+        items: <ParsedVoiceLotItem>[
+          ParsedVoiceLotItem(
+              category: 'Mixed Plastics',
+              weightKg: 2.0,
+              confidence: 'high',
+              rawSegment: 'plastic 2kg'),
+          ParsedVoiceLotItem(
+              category: 'Motors & Magnets',
+              weightKg: 0.0,
+              confidence: 'low',
+              rawSegment: 'magnet'),
+        ],
+      );
+    });
+
+    await tester.pumpWidget(
+        buildSubject(perm: perm, recorder: recorder, api: api, locale: 'en'));
+    await tester.pumpAndSettle();
+
+    await openVoiceSheet(tester);
+    await tester.tap(find.byKey(const Key('btn_voice_stop_and_fill')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('multi_item_voice_card')), findsNothing);
+    expect(find.byKey(const Key('voice_confirmation_card')), findsOneWidget);
+    expect(find.byKey(const Key('btn_voice_confirm_correct')), findsOneWidget);
+  });
 }

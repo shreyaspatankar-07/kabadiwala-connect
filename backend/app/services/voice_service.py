@@ -17,6 +17,7 @@ from app.core.errors import AppError
 from app.schemas.voice import (
     CANONICAL_VOICE_CATEGORIES,
     LLMVoiceFallbackOutput,
+    VoiceLotItem,
     VoiceLotParseResponse,
 )
 from app.services.voice_parser import parse_voice_transcript
@@ -245,10 +246,13 @@ async def _run_optional_llm_fallback(
         return det_result
 
     system_prompt = (
-        "Extract e-waste category and weight_kg from the user's speech transcript. "
+        "Extract e-waste items from the user's speech transcript. "
         f"Allowed categories: {', '.join(CANONICAL_VOICE_CATEGORIES)}. "
-        "Return strict JSON only: "
-        '{"category": string|null, "weight_kg": number|null, "clarification_prompt": string|null}. '
+        "If the speaker names several materials with several weights, return one entry per "
+        "material in \"items\". Return strict JSON only: "
+        '{"items": [{"category": string|null, "weight_kg": number|null, "confidence": number}], '
+        '"category": string|null, "weight_kg": number|null, "clarification_prompt": string|null}. '
+        "The top-level category/weight_kg must repeat the first item when items is non-empty. "
         "Never guess ambiguous categories (like generic TV/monitor) or prices per kg as weights."
     )
     headers = {
@@ -307,6 +311,31 @@ async def _run_optional_llm_fallback(
     merged_category = det_result.category if det_result.category is not None else parsed.category
     merged_weight = det_result.weight_kg if det_result.weight_kg is not None else parsed.weight_kg
 
+    # Batch view: only trust the LLM when it returned 2+ complete items and the
+    # deterministic pass did not already resolve a reliable single item.
+    llm_items = [
+        VoiceLotItem(
+            category=item.category,
+            weight_kg=item.weight_kg,
+            confidence="medium",
+            raw_segment=(item.raw_segment or "").strip(),
+        )
+        for item in parsed.items
+        if item.category is not None and item.weight_kg is not None and item.weight_kg > 0
+    ]
+    if len(llm_items) >= 2 and det_result.category is None:
+        return VoiceLotParseResponse(
+            transcript=det_result.transcript,
+            category=llm_items[0].category,
+            weight_kg=llm_items[0].weight_kg,
+            confidence="medium",
+            status="success",
+            source="hybrid_llm",
+            requires_confirmation=True,
+            clarification_prompt=None,
+            items=llm_items,
+        )
+
     if merged_category is None and merged_weight is None:
         return det_result
 
@@ -320,6 +349,7 @@ async def _run_optional_llm_fallback(
             source="hybrid_llm",
             requires_confirmation=True,
             clarification_prompt=None,
+            items=det_result.items,
         )
 
     return VoiceLotParseResponse(
@@ -331,6 +361,7 @@ async def _run_optional_llm_fallback(
         source="hybrid_llm",
         requires_confirmation=True,
         clarification_prompt=parsed.clarification_prompt or det_result.clarification_prompt,
+        items=det_result.items,
     )
 
 

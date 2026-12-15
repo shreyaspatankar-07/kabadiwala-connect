@@ -369,6 +369,78 @@ class TestVoiceApi(unittest.TestCase):
         self.assertIn("model not found", joined)
         self.assertNotIn("gsk_test_dummy", joined)
 
+    def _upload_with_transcript(self, client: TestClient, transcript: str):
+        """POST a fake recording whose mocked Groq STT returns ``transcript``."""
+        mock_resp = MagicMock()
+        mock_resp.status_code = 200
+        mock_resp.json.return_value = {"text": transcript}
+
+        mock_client = AsyncMock()
+        mock_client.__aenter__.return_value = mock_client
+        mock_client.post.return_value = mock_resp
+
+        with (
+            patch.object(settings, "GROQ_API_KEY", "gsk_test_dummy"),
+            patch.object(settings, "GROQ_ENABLE_LLM_PARSER", False),
+            patch("app.services.voice_service.httpx.AsyncClient", return_value=mock_client),
+        ):
+            return client.post(
+                "/api/v1/voice/parse-lot",
+                data={"lang": "auto"},
+                files={"audio": ("lot.m4a", b"fake-m4a-content", "audio/aac")},
+            )
+
+    def test_multi_item_batch_is_exposed_on_response(self):
+        """English batch: 3 items with exact categories/weights, top-level intact."""
+        self._override_auth()
+        client = TestClient(self.app)
+        res = self._upload_with_transcript(client, "plastic 2kg, magnet 1kg, crt 5kg")
+
+        self.assertEqual(res.status_code, 200)
+        body = res.json()
+        self.assertEqual(
+            [(i["category"], i["weight_kg"]) for i in body["items"]],
+            [("Mixed Plastics", 2.0), ("Motors & Magnets", 1.0), ("CRT", 5.0)],
+        )
+        self.assertEqual(body["category"], "Mixed Plastics")
+        self.assertEqual(body["weight_kg"], 2.0)
+        self.assertEqual(body["status"], "success")
+        self.assertIsNone(body["clarification_prompt"])
+        self.assertTrue(body["requires_confirmation"])
+
+    def test_multi_item_marathi_mixed_batch_on_response(self):
+        self._override_auth()
+        client = TestClient(self.app)
+        res = self._upload_with_transcript(
+            client, "प्लास्टिक 1 किलो, PCB 2 किलो, मैगनेट 2 किलो"
+        )
+
+        self.assertEqual(res.status_code, 200)
+        body = res.json()
+        self.assertEqual(
+            [(i["category"], i["weight_kg"]) for i in body["items"]],
+            [("Mixed Plastics", 1.0), ("PCB", 2.0), ("Motors & Magnets", 2.0)],
+        )
+        self.assertEqual(body["category"], "Mixed Plastics")
+        self.assertEqual(body["weight_kg"], 1.0)
+        self.assertIsNone(body["clarification_prompt"])
+
+    def test_single_item_response_keeps_legacy_shape(self):
+        self._override_auth()
+        client = TestClient(self.app)
+        res = self._upload_with_transcript(client, "अडीच किलो पीसीबी")
+
+        self.assertEqual(res.status_code, 200)
+        body = res.json()
+        self.assertEqual(body["category"], "PCB")
+        self.assertEqual(body["weight_kg"], 2.5)
+        self.assertEqual(body["status"], "success")
+        self.assertIsNone(body["clarification_prompt"])
+        self.assertLessEqual(len(body["items"]), 1)
+        if body["items"]:
+            self.assertEqual(body["items"][0]["category"], "PCB")
+            self.assertEqual(body["items"][0]["weight_kg"], 2.5)
+
 
 if __name__ == "__main__":
     unittest.main()

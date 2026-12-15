@@ -90,12 +90,68 @@ class TestVoiceParser(unittest.TestCase):
         self.assertEqual(parse_voice_transcript("10 kg प्लास्टिक").category, "Mixed Plastics")
         self.assertEqual(parse_voice_transcript("10 kg इतर").category, "Other")
 
+    def test_multi_item_english_batch(self):
+        res = parse_voice_transcript("plastic 2kg, magnet 1kg, crt 5kg")
+        self.assertEqual(res.status, "success")
+        self.assertEqual(len(res.items), 3)
+        self.assertEqual(
+            [(i.category, i.weight_kg) for i in res.items],
+            [("Mixed Plastics", 2.0), ("Motors & Magnets", 1.0), ("CRT", 5.0)],
+        )
+        # Top-level compatibility: first item, no clarification.
+        self.assertEqual(res.category, "Mixed Plastics")
+        self.assertEqual(res.weight_kg, 2.0)
+        self.assertIsNone(res.clarification_prompt)
+        for item in res.items:
+            self.assertEqual(item.confidence, "high")
+            self.assertTrue(item.raw_segment)
+
+    def test_multi_item_marathi_english_mixed_batch(self):
+        res = parse_voice_transcript("प्लास्टिक 1 किलो, PCB 2 किलो, मैगनेट 2 किलो")
+        self.assertEqual(res.status, "success")
+        self.assertEqual(len(res.items), 3)
+        self.assertEqual(
+            [(i.category, i.weight_kg) for i in res.items],
+            [("Mixed Plastics", 1.0), ("PCB", 2.0), ("Motors & Magnets", 2.0)],
+        )
+        self.assertEqual(res.category, "Mixed Plastics")
+        self.assertEqual(res.weight_kg, 1.0)
+        self.assertIsNone(res.clarification_prompt)
+
+    def test_multi_item_conjunction_and_no_separator(self):
+        # Marathi conjunction "आणि"
+        res = parse_voice_transcript("प्लास्टिक 1 किलो आणि PCB 2 किलो")
+        self.assertEqual(len(res.items), 2)
+        # Two material+weight pairs in one clause with no separator at all.
+        joined = parse_voice_transcript("प्लास्टिक 1 किलो पीसीबी 2 किलो")
+        self.assertEqual(len(joined.items), 2)
+        self.assertEqual(joined.items[0].category, "Mixed Plastics")
+        self.assertEqual(joined.items[1].category, "PCB")
+
+    def test_single_item_regression(self):
+        res = parse_voice_transcript("अडीच किलो पीसीबी")
+        self.assertEqual(res.status, "success")
+        self.assertEqual(res.category, "PCB")
+        self.assertEqual(res.weight_kg, 2.5)
+        self.assertIsNone(res.clarification_prompt)
+        # A single utterance yields at most one item and keeps the old fields.
+        self.assertEqual(len(res.items), 1)
+        self.assertEqual(res.items[0].category, "PCB")
+        self.assertEqual(res.items[0].weight_kg, 2.5)
+
+    def test_incomplete_multi_item_keeps_single_item_behavior(self):
+        # One clause has no weight -> the batch view is not trusted.
+        res = parse_voice_transcript("PCB 2 किलो, प्लास्टिक")
+        self.assertLessEqual(len(res.items), 1)
+
     def test_ambiguity_and_partial_handling(self):
+        # "cable and battery" is now a clean 2-item batch, not an ambiguity.
         multi_cat = parse_voice_transcript("5 kg cable and 10 kg battery")
-        self.assertEqual(multi_cat.status, "ambiguous")
-        self.assertIsNone(multi_cat.category)
-        self.assertIsNone(multi_cat.weight_kg)
-        self.assertIsNotNone(multi_cat.clarification_prompt)
+        self.assertEqual(multi_cat.status, "success")
+        self.assertEqual(len(multi_cat.items), 2)
+        self.assertEqual(multi_cat.category, "Cables")
+        self.assertEqual(multi_cat.weight_kg, 5.0)
+        self.assertIsNone(multi_cat.clarification_prompt)
 
         contradictory = parse_voice_transcript("वीस नाही तीस किलो पीसीबी")
         self.assertEqual(contradictory.status, "ambiguous")

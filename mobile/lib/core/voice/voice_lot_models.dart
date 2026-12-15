@@ -28,7 +28,47 @@ class VoiceApiException implements Exception {
   final int? statusCode;
 
   @override
-  String toString() => 'VoiceApiException($code, statusCode: $statusCode): $message';
+  String toString() =>
+      'VoiceApiException($code, statusCode: $statusCode): $message';
+}
+
+/// One parsed item inside a multi-item (batch) voice utterance.
+class ParsedVoiceLotItem {
+  const ParsedVoiceLotItem({
+    required this.category,
+    required this.weightKg,
+    this.confidence = 'low',
+    this.rawSegment = '',
+  });
+
+  final String category;
+  final double weightKg;
+  final String confidence;
+  final String rawSegment;
+
+  /// Canonical mobile category id, or null when the backend category is not
+  /// recognized by this build of the app.
+  String? get normalizedCategory =>
+      VoiceLotParseResult.normalizeCategoryName(category);
+
+  /// Finite, positive weight within platform limits, or null.
+  double? get validWeightKg => VoiceLotParseResult.sanitizeWeight(weightKg);
+
+  factory ParsedVoiceLotItem.fromJson(Map<String, dynamic> json) {
+    final rawWeight = json['weight_kg'];
+    double parsedWeight = 0.0;
+    if (rawWeight is num) {
+      parsedWeight = rawWeight.toDouble();
+    } else if (rawWeight is String) {
+      parsedWeight = double.tryParse(rawWeight) ?? 0.0;
+    }
+    return ParsedVoiceLotItem(
+      category: (json['category'] ?? '').toString(),
+      weightKg: parsedWeight,
+      confidence: (json['confidence'] ?? 'low').toString(),
+      rawSegment: (json['raw_segment'] ?? '').toString(),
+    );
+  }
 }
 
 class VoiceLotParseResult {
@@ -41,6 +81,7 @@ class VoiceLotParseResult {
     required this.source,
     required this.requiresConfirmation,
     this.clarificationPrompt,
+    this.items = const <ParsedVoiceLotItem>[],
   });
 
   final String transcript;
@@ -52,27 +93,48 @@ class VoiceLotParseResult {
   final bool requiresConfirmation;
   final String? clarificationPrompt;
 
+  /// Parsed items for a multi-item utterance. Empty for legacy single-item
+  /// responses so existing flows behave identically.
+  final List<ParsedVoiceLotItem> items;
+
   static const double maxValidWeightKg = 10000.0;
 
   static final Set<String> _validCategoryIds =
       MaterialClassifier.categories.map((c) => c['id'] as String).toSet();
 
-  /// Maps backend category (e.g. "Motors & Magnets", "Mixed Plastics")
-  /// to the mobile platform's canonical category ID, or null if invalid.
-  String? get normalizedCategory {
-    if (category == null || category!.trim().isEmpty) return null;
-    final mapped = PriceRepository.normalizeCategory(category!.trim());
+  /// True only when at least two items were parsed AND every item carries a
+  /// recognized category and a positive weight.
+  bool get isValidMultiItemBatch {
+    if (items.length < 2) return false;
+    for (final item in items) {
+      if (item.normalizedCategory == null) return false;
+      final w = item.validWeightKg;
+      if (w == null || w <= 0) return false;
+    }
+    return true;
+  }
+
+  /// Maps an arbitrary backend category label to the canonical category id.
+  static String? normalizeCategoryName(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return null;
+    final mapped = PriceRepository.normalizeCategory(raw.trim());
     return _validCategoryIds.contains(mapped) ? mapped : null;
   }
 
-  /// Returns finite, positive weight within platform limits, or null.
-  double? get validWeightKg {
-    final w = weightKg;
+  /// Returns the weight when it is finite, positive and within limits.
+  static double? sanitizeWeight(double? w) {
     if (w == null || !w.isFinite || w <= 0 || w > maxValidWeightKg) {
       return null;
     }
     return w;
   }
+
+  /// Maps backend category (e.g. "Motors & Magnets", "Mixed Plastics")
+  /// to the mobile platform's canonical category ID, or null if invalid.
+  String? get normalizedCategory => normalizeCategoryName(category);
+
+  /// Returns finite, positive weight within platform limits, or null.
+  double? get validWeightKg => sanitizeWeight(weightKg);
 
   factory VoiceLotParseResult.fromJson(Map<String, dynamic> json) {
     final rawWeight = json['weight_kg'];
@@ -92,7 +154,23 @@ class VoiceLotParseResult {
       source: (json['source'] ?? 'deterministic').toString(),
       requiresConfirmation: json['requires_confirmation'] as bool? ?? true,
       clarificationPrompt: json['clarification_prompt']?.toString(),
+      items: _parseItems(json['items']),
     );
+  }
+
+  static List<ParsedVoiceLotItem> _parseItems(dynamic raw) {
+    if (raw is! List) return const <ParsedVoiceLotItem>[];
+    final parsed = <ParsedVoiceLotItem>[];
+    for (final entry in raw) {
+      if (entry is Map) {
+        parsed.add(
+          ParsedVoiceLotItem.fromJson(
+            entry.map((k, v) => MapEntry(k.toString(), v)),
+          ),
+        );
+      }
+    }
+    return List<ParsedVoiceLotItem>.unmodifiable(parsed);
   }
 }
 
@@ -215,7 +293,9 @@ class VoiceLocalization {
       case 'Cables':
         return locale == 'en' ? 'Cables' : (locale == 'hi' ? 'केबल' : 'केबल');
       case 'Batteries':
-        return locale == 'en' ? 'Batteries' : (locale == 'hi' ? 'बैटरी' : 'बॅटरी');
+        return locale == 'en'
+            ? 'Batteries'
+            : (locale == 'hi' ? 'बैटरी' : 'बॅटरी');
       case 'LCD':
         return locale == 'en' ? 'LCD' : 'एलसीडी';
       case 'Motors_Magnets':
