@@ -79,7 +79,18 @@ const DISTRICT_PRESETS = [
   { name: "Amravati", lat: 20.932, lng: 77.7523 },
 ];
 
-export function CitizenPickupBookingView({ embedded = false }: { embedded?: boolean }) {
+export function CitizenPickupBookingView({
+  embedded = false,
+  onBooked,
+  showNavLinks = true,
+}: {
+  /** Rendered inside an existing shell (no duplicate page chrome). */
+  embedded?: boolean;
+  /** Called after a successful booking instead of navigating to the tracking page. */
+  onBooked?: (publicCode: string, phone: string) => void;
+  /** Hide the embedded back/track links when the parent already provides navigation. */
+  showNavLinks?: boolean;
+}) {
   const router = useRouter();
   const { locale, setLocale, t } = useLanguage();
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -254,7 +265,12 @@ export function CitizenPickupBookingView({ embedded = false }: { embedded?: bool
         notes: itemsNote.trim() || undefined,
       });
 
-      router.push(`/pickup/track/${res.public_code}`);
+      if (onBooked) {
+        setLoading(false);
+        onBooked(res.public_code, formattedPhone);
+      } else {
+        router.push(`/pickup/track/${res.public_code}`);
+      }
     } catch (err: any) {
       setErrorMessage(err?.message || "Something went wrong while booking the pickup.");
       setLoading(false);
@@ -263,7 +279,7 @@ export function CitizenPickupBookingView({ embedded = false }: { embedded?: bool
 
   const mainContent = (
     <div className={embedded ? "max-w-3xl mx-auto w-full" : "max-w-3xl mx-auto w-full px-4 py-8 flex-1"}>
-      {embedded && (
+      {embedded && showNavLinks && (
         <div className="mb-4 flex items-center justify-between gap-3">
           <Link
             href="/citizen/dashboard"
@@ -635,6 +651,7 @@ export function CitizenPickupBookingView({ embedded = false }: { embedded?: bool
           <button
             type="submit"
             disabled={loading || isCompressing}
+            data-testid="btn-submit-pickup"
             className="w-full py-4 rounded-xl font-bold text-slate-950 bg-gradient-to-r from-emerald-400 to-teal-400 hover:from-emerald-300 hover:to-teal-300 shadow-lg shadow-emerald-500/20 flex items-center justify-center gap-2 transition disabled:opacity-50 text-base"
           >
             {loading ? (

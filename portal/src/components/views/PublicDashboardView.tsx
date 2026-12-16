@@ -5,7 +5,6 @@ import { useAuth } from "../../context/AuthContext";
 import { useLanguage } from "../../context/LanguageContext";
 import {
   Truck,
-  MapPin,
   Clock,
   Sparkles,
   ShieldCheck,
@@ -15,31 +14,16 @@ import {
   Award,
   Recycle,
   Coins,
-  Info,
-  Camera,
-  Upload,
   RefreshCw,
-  Scale,
-  X,
-  Plus,
 } from "lucide-react";
 import {
-  createPickupRequest,
   fetchMyPickupRequests,
   fetchPriceBoardApi,
   type CitizenPickupResponse,
 } from "../../lib/api";
 import type { PriceBoardItem } from "../../lib/types";
-import { compressScrapImage, uploadScrapPhotoToSupabase } from "../../lib/imageUtils";
-import { detectCurrentAddress } from "../../lib/geoUtils";
 import { useRealtimeSync } from "../../lib/useRealtimeSync";
-
-interface PhotoEntry {
-  id: string;
-  file: File;
-  preview: string;
-  sizeKb: number;
-}
+import { CitizenPickupBookingView } from "./CitizenPickupBookingView";
 
 interface PickupItem {
   id: string;
@@ -55,22 +39,6 @@ interface PickupItem {
   collector_name?: string;
   eta?: string;
 }
-
-const MAX_PHOTOS = 4;
-
-const WEIGHT_CATEGORIES = [
-  { value: "< 5 kg", label: "< 5 kg", hint: "Small bag / 1–2 gadgets" },
-  { value: "5–20 kg", label: "5–20 kg", hint: "TV, monitor, laptop lot" },
-  { value: "20–50 kg", label: "20–50 kg", hint: "Appliances / office batch" },
-  { value: "50+ kg", label: "50+ kg", hint: "Bulk commercial scrap" },
-];
-
-const TIME_SLOTS = [
-  "Immediate (Next 2 Hours)",
-  "Morning (9:00 AM – 12:00 PM)",
-  "Afternoon (1:00 PM – 5:00 PM)",
-  "Evening (5:00 PM – 8:00 PM)",
-];
 
 const CATEGORY_ICONS: Record<string, string> = {
   PCB: "🖥️",
@@ -163,23 +131,10 @@ export function PublicDashboardView({
     if (setOuterTab) setOuterTab(INNER_TO_OUTER[inner] || "citizen_dashboard");
   };
 
-  // Booking Form State (Photos 1-4 + Weight Category + GPS Address + Phone + Time Slot)
-  const [photos, setPhotos] = useState<PhotoEntry[]>([]);
-  const [isCompressing, setIsCompressing] = useState<boolean>(false);
-  const fileInputRef = React.useRef<HTMLInputElement>(null);
-
-  const [weightCategory, setWeightCategory] = useState<string>("");
-  const [lat, setLat] = useState<number | null>(null);
-  const [lng, setLng] = useState<number | null>(null);
-  const [address, setAddress] = useState<string>("Detecting current location...");
+  // Contact phone scopes "My Bookings & Track" to this citizen.
+  // Updated after a booking so the list reflects the number just used.
   const [phone, setPhone] = useState<string>(user?.phone || "");
-  const [timeSlot, setTimeSlot] = useState<string>("Immediate (Next 2 Hours)");
-  const [loading, setLoading] = useState<boolean>(false);
   const [successBooking, setSuccessBooking] = useState<string | null>(null);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [geoLocating, setGeoLocating] = useState<boolean>(false);
-  const [geoSuccess, setGeoSuccess] = useState<boolean>(false);
-  const [geoWarning, setGeoWarning] = useState<string | null>(null);
 
   // Live Bookings & Live Price Board State
   const [myPickups, setMyPickups] = useState<PickupItem[]>([]);
@@ -211,35 +166,6 @@ export function PublicDashboardView({
       setLoadingPrices(false);
     }
   }, []);
-
-  const handleGetCurrentLocation = useCallback(async () => {
-    setGeoLocating(true);
-    setGeoWarning(null);
-    setAddress((prev) =>
-      prev === "" || prev.startsWith("Live GPS") ? "Detecting current location..." : prev
-    );
-
-    try {
-      const detected = await detectCurrentAddress();
-      setLat(detected.lat);
-      setLng(detected.lng);
-      setAddress(detected.address);
-      setGeoSuccess(true);
-    } catch (err: any) {
-      setGeoSuccess(false);
-      setAddress((prev) => (prev === "Detecting current location..." ? "" : prev));
-      setGeoWarning(
-        err?.message ||
-          "Could not access browser GPS. Please enter your full street address manually."
-      );
-    } finally {
-      setGeoLocating(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    handleGetCurrentLocation();
-  }, [handleGetCurrentLocation]);
 
   useEffect(() => {
     loadPickups();
@@ -275,132 +201,6 @@ export function PublicDashboardView({
       loadPriceBoard();
     },
   });
-
-  const handlePhotoSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const selectedFiles = Array.from(e.target.files || []);
-    if (selectedFiles.length === 0) return;
-
-    const remainingSlots = MAX_PHOTOS - photos.length;
-    if (remainingSlots <= 0) {
-      setErrorMessage(`Maximum ${MAX_PHOTOS} scrap photos allowed per booking.`);
-      return;
-    }
-
-    const filesToProcess = selectedFiles.slice(0, remainingSlots);
-    if (selectedFiles.length > remainingSlots) {
-      setErrorMessage(
-        `Only ${MAX_PHOTOS} photos are allowed per request. Extra files were skipped.`
-      );
-    } else {
-      setErrorMessage(null);
-    }
-
-    setIsCompressing(true);
-    try {
-      const processed: PhotoEntry[] = [];
-      for (const file of filesToProcess) {
-        const compressedBlob = await compressScrapImage(file, 800);
-        const compressedFile = new File(
-          [compressedBlob],
-          `scrap_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.webp`,
-          { type: compressedBlob.type || "image/webp" }
-        );
-        processed.push({
-          id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-          file: compressedFile,
-          preview: URL.createObjectURL(compressedFile),
-          sizeKb: Math.max(1, Math.round(compressedFile.size / 1024)),
-        });
-      }
-      setPhotos((prev) => [...prev, ...processed]);
-    } catch (err: any) {
-      setErrorMessage(
-        err?.message || "Failed to compress image. Please pick another photo."
-      );
-    } finally {
-      setIsCompressing(false);
-      if (fileInputRef.current) {
-        fileInputRef.current.value = "";
-      }
-    }
-  };
-
-  const handleRemovePhoto = (id: string) => {
-    setPhotos((prev) => {
-      const target = prev.find((p) => p.id === id);
-      if (target) {
-        URL.revokeObjectURL(target.preview);
-      }
-      return prev.filter((p) => p.id !== id);
-    });
-  };
-
-  const handleBookPickup = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (photos.length === 0) {
-      setErrorMessage("Please upload 1 to 4 photos of your scrap before submitting.");
-      return;
-    }
-    if (!weightCategory) {
-      setErrorMessage("Please select an Estimated Weight Category.");
-      return;
-    }
-    if (!address.trim() || address === "Detecting current location...") {
-      setErrorMessage("Please wait for GPS detection or enter your pickup address.");
-      return;
-    }
-
-    const formattedPhone = phone.replace(/[^0-9+]/g, "");
-    if (formattedPhone.length < 10) {
-      setErrorMessage("Please enter a valid 10-digit mobile number.");
-      return;
-    }
-
-    setLoading(true);
-    setErrorMessage(null);
-
-    try {
-      const uploadedUrls = await Promise.all(
-        photos.map((entry, idx) =>
-          uploadScrapPhotoToSupabase(entry.file, `citizen_${idx + 1}_${entry.file.name}`)
-        )
-      );
-
-      const finalLat = lat ?? 19.076;
-      const finalLng = lng ?? 72.8777;
-
-      const res = await createPickupRequest({
-        lat: finalLat,
-        lng: finalLng,
-        address: address.trim(),
-        categories: [],
-        photos: uploadedUrls,
-        phone: formattedPhone,
-        otp: "123456",
-        weight_category: weightCategory,
-        preferred_time_slot: timeSlot,
-      });
-
-      const createdItem = mapResponseToPickupItem(res);
-      setMyPickups((prev) => [
-        createdItem,
-        ...prev.filter((p) => p.id !== createdItem.id),
-      ]);
-      setSuccessBooking(res.public_code);
-      setPhotos((prev) => {
-        prev.forEach((p) => URL.revokeObjectURL(p.preview));
-        return [];
-      });
-      setWeightCategory("");
-      loadPickups();
-    } catch (err: any) {
-      setErrorMessage(
-        err?.message || "Failed to upload photos or book pickup. Please try again."
-      );
-    } finally {
-      setLoading(false);
-    }
-  };
 
   return (
     <div className="space-y-6">
@@ -537,247 +337,19 @@ export function PublicDashboardView({
         </div>
       )}
 
-      {/* TAB 1: BOOK DOORSTEP PICKUP */}
+      {/* TAB 1: BOOK DOORSTEP PICKUP (shared CitizenPickupBookingView) */}
       {activeTab === "book" && (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <div className="lg:col-span-2 bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-8 shadow-xl space-y-6">
-            <div>
-              <h2 className="text-xl font-bold text-white flex items-center gap-2">
-                <Truck className="w-5 h-5 text-emerald-400" />
-                Schedule Doorstep E-Waste Collection
-              </h2>
-              <p className="text-xs text-slate-400 mt-1">
-                Snap 1–4 scrap photos, pick estimated weight, confirm your GPS location, and choose a time window.
-              </p>
-            </div>
-
-            <form onSubmit={handleBookPickup} className="space-y-6">
-              {/* Step 1: Multiple Scrap Photos (1 to 4) */}
-              <div>
-                <div className="flex items-center justify-between mb-2">
-                  <label className="text-xs font-bold text-slate-300">
-                    1. Photos of Scrap / Kabad ({photos.length}/{MAX_PHOTOS}){" "}
-                    <span className="text-emerald-400 font-normal">(Required)</span>
-                  </label>
-                  {photos.length > 0 && photos.length < MAX_PHOTOS && (
-                    <button
-                      type="button"
-                      onClick={() => fileInputRef.current?.click()}
-                      className="text-xs text-emerald-400 hover:text-emerald-300 flex items-center gap-1 font-semibold"
-                    >
-                      <Plus className="w-3.5 h-3.5" /> Add Photo
-                    </button>
-                  )}
-                </div>
-
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="image/*"
-                  multiple
-                  onChange={handlePhotoSelect}
-                  className="hidden"
-                />
-
-                {photos.length === 0 ? (
-                  <div
-                    onClick={() => fileInputRef.current?.click()}
-                    className="border-2 border-dashed border-emerald-500/40 hover:border-emerald-400 bg-slate-800/40 hover:bg-slate-800/80 rounded-2xl p-6 text-center cursor-pointer transition flex flex-col items-center justify-center gap-2 group"
-                  >
-                    <div className="w-12 h-12 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 flex items-center justify-center group-hover:scale-105 transition">
-                      <Camera className="w-6 h-6" />
-                    </div>
-                    <div>
-                      <div className="text-xs font-bold text-white">
-                        Tap to Snap or Upload 1–4 Scrap Photos
-                      </div>
-                      <p className="text-[11px] text-slate-400">
-                        Mobile camera or gallery picker. Auto-compressed &lt; 800 KB each.
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-1 text-[11px] font-semibold text-emerald-400 bg-emerald-950/60 border border-emerald-800/80 px-2.5 py-1 rounded-full">
-                      <Upload className="w-3 h-3" />
-                      <span>Choose Up to 4 Files</span>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                    {photos.map((entry, idx) => (
-                      <div
-                        key={entry.id}
-                        className="relative rounded-xl overflow-hidden border border-emerald-500/40 bg-slate-950"
-                      >
-                        <img
-                          src={entry.preview}
-                          alt={`Scrap preview ${idx + 1}`}
-                          className="w-full h-28 object-cover"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => handleRemovePhoto(entry.id)}
-                          aria-label={`Remove photo ${idx + 1}`}
-                          className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-slate-950/85 hover:bg-rose-600 text-white flex items-center justify-center border border-slate-700 transition"
-                        >
-                          <X className="w-3.5 h-3.5" />
-                        </button>
-                        <div className="px-2 py-1 text-[10px] font-mono text-emerald-300 bg-slate-900/90 border-t border-slate-800 flex justify-between">
-                          <span>#{idx + 1}</span>
-                          <span>{entry.sizeKb} KB</span>
-                        </div>
-                      </div>
-                    ))}
-                    {photos.length < MAX_PHOTOS && (
-                      <button
-                        type="button"
-                        onClick={() => fileInputRef.current?.click()}
-                        className="h-[136px] rounded-xl border-2 border-dashed border-slate-700 hover:border-emerald-500/60 bg-slate-900/50 hover:bg-slate-900 flex flex-col items-center justify-center gap-1 text-slate-400 hover:text-emerald-300 transition"
-                      >
-                        <Plus className="w-5 h-5" />
-                        <span className="text-[11px] font-semibold">Add More</span>
-                      </button>
-                    )}
-                  </div>
-                )}
-                {isCompressing && (
-                  <p className="text-xs text-emerald-400 mt-2 flex items-center gap-1.5 animate-pulse">
-                    <RefreshCw className="w-3 h-3 animate-spin" /> Compressing images...
-                  </p>
-                )}
-              </div>
-
-              {/* Step 2: Estimated Weight Category (TC-BA01) */}
-              <div>
-                <label className="text-xs font-bold text-slate-300 flex items-center gap-1.5 mb-2">
-                  <Scale className="w-3.5 h-3.5 text-emerald-400" />
-                  2. Estimated Weight Category{" "}
-                  <span className="text-emerald-400 font-normal">(Required)</span>
-                </label>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                  {WEIGHT_CATEGORIES.map((item) => {
-                    const selected = weightCategory === item.value;
-                    return (
-                      <button
-                        key={item.value}
-                        type="button"
-                        onClick={() => setWeightCategory(item.value)}
-                        className={`p-3 rounded-xl border text-left transition ${
-                          selected
-                            ? "bg-emerald-500/20 border-emerald-400 text-white shadow"
-                            : "bg-slate-800/70 border-slate-700 text-slate-300 hover:border-slate-500"
-                        }`}
-                      >
-                        <div className="text-xs font-extrabold">{item.label}</div>
-                        <div className="text-[10px] text-slate-400 mt-0.5">{item.hint}</div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Step 3: Location Input (TC-BA03) */}
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <label className="text-xs font-bold text-slate-300">
-                    3. Pickup Address & Doorstep GPS Location
-                  </label>
-                  <button
-                    type="button"
-                    onClick={handleGetCurrentLocation}
-                    disabled={geoLocating}
-                    className="text-xs text-emerald-400 hover:text-emerald-300 font-bold flex items-center gap-1 transition"
-                  >
-                    <MapPin className="w-3.5 h-3.5" />
-                    <span>
-                      {geoLocating
-                        ? "Detecting Location..."
-                        : geoSuccess
-                        ? "GPS Locked ✓"
-                        : "Detect Current Location"}
-                    </span>
-                  </button>
-                </div>
-
-                {geoWarning && (
-                  <div className="text-xs text-amber-300 bg-amber-950/50 border border-amber-500/30 px-3 py-2 rounded-lg">
-                    {geoWarning}
-                  </div>
-                )}
-
-                <div className="relative">
-                  <input
-                    type="text"
-                    required
-                    value={address}
-                    onChange={(e) => setAddress(e.target.value)}
-                    placeholder="Enter your house/flat no., street, area & city"
-                    className="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-3 text-white text-sm font-semibold focus:outline-none focus:border-emerald-500"
-                  />
-                  <div className="text-[11px] text-slate-500 mt-1 flex items-center gap-1">
-                    <Info className="w-3.5 h-3.5" />
-                    <span>
-                      {lat !== null && lng !== null
-                        ? `Coordinates: ${lat.toFixed(4)}, ${lng.toFixed(4)} (PostGIS Spatial Index active)`
-                        : "Waiting for GPS coordinates (address remains editable)"}
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Step 4: Contact & Slot */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="text-xs font-bold text-slate-300 block mb-1.5">
-                    4. Contact Phone Number
-                  </label>
-                  <input
-                    type="tel"
-                    required
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    placeholder="+91 98765 43210"
-                    className="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-2.5 text-white text-sm font-semibold focus:outline-none focus:border-emerald-500"
-                  />
-                </div>
-
-                <div>
-                  <label className="text-xs font-bold text-slate-300 block mb-1.5">
-                    5. Preferred Time Slot
-                  </label>
-                  <select
-                    value={timeSlot}
-                    onChange={(e) => setTimeSlot(e.target.value)}
-                    className="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-2.5 text-white text-sm font-semibold focus:outline-none focus:border-emerald-500"
-                  >
-                    {TIME_SLOTS.map((s) => (
-                      <option key={s} value={s}>
-                        {s}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              {errorMessage && (
-                <div className="p-3 bg-red-950/60 border border-red-700 text-red-300 text-xs rounded-xl flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 flex-shrink-0" />
-                  <span>{errorMessage}</span>
-                </div>
-              )}
-
-              <button
-                type="submit"
-                disabled={loading || isCompressing}
-                data-testid="btn-submit-pickup"
-                className="w-full bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-extrabold py-3.5 rounded-2xl shadow-lg shadow-emerald-900/40 text-sm transition flex items-center justify-center gap-2"
-              >
-                <Truck className="w-4 h-4" />
-                <span>
-                  {loading
-                    ? "Uploading Photos & Broadcasting Request..."
-                    : "Confirm & Book Doorstep Collection"}
-                </span>
-              </button>
-            </form>
+          <div className="lg:col-span-2">
+            <CitizenPickupBookingView
+              embedded
+              showNavLinks={false}
+              onBooked={(code, bookedPhone) => {
+                if (bookedPhone) setPhone(bookedPhone);
+                setSuccessBooking(code);
+                handleTabChange("pickups");
+              }}
+            />
           </div>
 
           {/* Right Column: Why Formal Recycling + Safety */}
