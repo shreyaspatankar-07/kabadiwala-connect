@@ -26,6 +26,114 @@ function resolveApiBase(): string {
 
 const API_BASE = resolveApiBase();
 
+/** Backend origin without the `/api/v1` path (used for the root `/health` probe). */
+export const API_ORIGIN = (() => {
+  try {
+    return new URL(API_BASE).origin;
+  } catch {
+    return API_BASE.replace(/\/api\/v1\/?$/, "");
+  }
+})();
+
+/** Auth calls must never hang: a cold Render start is capped at 7s. */
+export const AUTH_TIMEOUT_MS = 7000;
+
+/** Thrown when an auth request times out, cannot reach the server, or is rejected. */
+export class AuthRequestError extends Error {
+  status: number;
+
+  constructor(message: string, status: number = 0) {
+    super(message);
+    this.name = "AuthRequestError";
+    this.status = status;
+  }
+}
+
+let prewarmStartedAt = 0;
+
+/**
+ * Wake the backend as early as possible so Sign In does not pay the Render cold
+ * start (~30s) while the user is still reading or typing.
+ *
+ * Fire-and-forget and fully silent: never awaited, never throws, and de-duped
+ * for 60s so the hero and the login card mounting together cost one request.
+ */
+export function prewarmBackend(): void {
+  if (typeof window === "undefined") return;
+  const now = Date.now();
+  if (prewarmStartedAt && now - prewarmStartedAt < 60_000) return;
+  prewarmStartedAt = now;
+  try {
+    void fetch(`${API_ORIGIN}/health`, { cache: "no-store" }).catch(() => {});
+  } catch {
+    /* ignore — pre-warming must never break the page */
+  }
+}
+
+/** Read the human-readable message out of an auth error response. */
+async function readAuthError(res: Response): Promise<string> {
+  const fallback =
+    res.status === 401
+      ? "Invalid email or password."
+      : res.status === 404
+      ? "No account found for this email address."
+      : res.status === 409
+      ? "An account with this email address already exists."
+      : res.status >= 500
+      ? "The authentication service is temporarily unavailable. Please try again."
+      : `Sign-in failed (HTTP ${res.status}).`;
+  try {
+    const data = await res.json();
+    const detail = data?.detail ?? data?.message;
+    if (typeof detail === "string" && detail.trim()) return detail;
+    if (detail && typeof detail === "object" && typeof detail.message === "string") {
+      return detail.message;
+    }
+  } catch {
+    /* non-JSON body */
+  }
+  return fallback;
+}
+
+/**
+ * `fetch` for authentication endpoints with a hard timeout.
+ *
+ * Rejects with an `AuthRequestError` (never a raw AbortError) so callers can
+ * show a clear message instead of leaving the button on "Authenticating...".
+ * HTTP error statuses are returned to the caller to interpret.
+ */
+export async function authFetch(
+  path: string,
+  init: RequestInit = {},
+  timeoutMs: number = AUTH_TIMEOUT_MS
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(`${API_BASE}${path}`, {
+      ...init,
+      signal: controller.signal,
+      cache: "no-store",
+    });
+  } catch (err) {
+    const name = (err as { name?: string } | null)?.name;
+    if (name === "AbortError") {
+      throw new AuthRequestError(
+        "The authentication service took too long to respond. Please check your connection and try again.",
+        0
+      );
+    }
+    throw new AuthRequestError(
+      "Could not reach the authentication service. Please check your connection and try again.",
+      0
+    );
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export { readAuthError };
+
 export function getAuthHeaders(): Record<string, string> {
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   if (typeof window !== "undefined") {

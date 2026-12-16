@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useAuth } from "../context/AuthContext";
 import { useLanguage } from "../context/LanguageContext";
 import { Locale } from "../lib/i18n";
+import { initialsOf } from "../lib/displayName";
 import { LogOut, Globe } from "lucide-react";
 
 export function Navbar() {
@@ -59,8 +60,11 @@ export function Navbar() {
           {/* User Profile / Logout */}
           {user ? (
             <div className="flex items-center space-x-2 pl-2 border-l border-slate-700">
-              <div className="w-8 h-8 rounded-full bg-emerald-800 border border-emerald-600 flex items-center justify-center text-xs font-bold text-emerald-200">
-                {user.name.substring(0, 2).toUpperCase()}
+              <div
+                className="w-8 h-8 rounded-full bg-emerald-800 border border-emerald-600 flex items-center justify-center text-xs font-bold text-emerald-200"
+                data-testid="avatar-initials"
+              >
+                {initialsOf(user.name, initialsOf(user.email, "KC"))}
               </div>
               <button
                 type="button"

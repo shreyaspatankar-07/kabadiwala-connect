@@ -1,11 +1,12 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useAuth, UserRole } from "../context/AuthContext";
 import { useLanguage } from "../context/LanguageContext";
 import { usePortal } from "../context/PortalContext";
 import { Navbar } from "./Navbar";
+import { prewarmBackend } from "../lib/api";
 import {
   Building2,
   ShieldCheck,
@@ -49,6 +50,13 @@ export function PortalLoginView({
   const [errorMsg, setErrorMsg] = useState("");
   const [loading, setLoading] = useState(false);
 
+  // Wake the (Render-hosted) backend while the visitor is still reading or
+  // typing, so pressing Sign In does not pay a 30s cold start. Silent and
+  // non-blocking: a failed probe never affects the page.
+  useEffect(() => {
+    prewarmBackend();
+  }, []);
+
   const handleRoleSelect = (role: UserRole) => {
     setLoginRole(role);
     setErrorMsg("");
@@ -73,11 +81,33 @@ export function PortalLoginView({
       await login(email, loginRole, password);
       const effectiveRole = resolveEffectiveRole(email);
       navigateAfterLogin(effectiveRole, explicitNext);
-    } catch {
-      setErrorMsg("Authentication failed. Please try again.");
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error && err.message
+          ? err.message
+          : "Authentication failed. Please try again."
+      );
     } finally {
       setLoading(false);
     }
+  };
+
+  /**
+   * Demo shortcuts are the only place a canned identity is allowed. If the
+   * backend is asleep or unreachable the demo still works locally, and it keeps
+   * the demo account's own name (never the real user's email).
+   */
+  const runDemoLogin = async (demoEmail: string, role: UserRole, demoPassword?: string) => {
+    setEmail(demoEmail);
+    setPassword(demoPassword || "");
+    setErrorMsg("");
+    clearSessionExpiredMessage();
+    try {
+      await login(demoEmail, role, demoPassword, undefined, { demo: true });
+    } catch {
+      await login(demoEmail, role, undefined, undefined, { demo: true });
+    }
+    navigateAfterLogin(role, explicitNext);
   };
 
   const handleRegisterSubmit = async (e: React.FormEvent) => {
@@ -92,8 +122,10 @@ export function PortalLoginView({
       } else {
         setErrorMsg("Failed to create account. Ensure all fields are filled.");
       }
-    } catch {
-      setErrorMsg("Registration error.");
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error && err.message ? err.message : "Registration error."
+      );
     } finally {
       setLoading(false);
     }
@@ -275,8 +307,7 @@ export function PortalLoginView({
                           setEmail(acct.email);
                           setPassword("recycler123");
                           clearSessionExpiredMessage();
-                          await login(acct.email, "recycler", "recycler123");
-                          navigateAfterLogin("recycler", explicitNext);
+                          await runDemoLogin(acct.email, "recycler", "recycler123");
                         }}
                         className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold rounded-lg transition shadow"
                       >
@@ -290,11 +321,8 @@ export function PortalLoginView({
                     type="button"
                     data-testid="btn-demo-admin"
                     onClick={async () => {
-                      setEmail("admin@kabadiwala.in");
-                      setPassword("admin123");
                       clearSessionExpiredMessage();
-                      await login("admin@kabadiwala.in", "admin");
-                      navigateAfterLogin("admin", explicitNext);
+                      await runDemoLogin("admin@kabadiwala.in", "admin");
                     }}
                     className="px-2.5 py-1 bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-bold rounded-lg transition shadow"
                   >
@@ -306,11 +334,8 @@ export function PortalLoginView({
                     type="button"
                     data-testid="btn-demo-citizen"
                     onClick={async () => {
-                      setEmail("citizen@mumbai.gov.in");
-                      setPassword("citizen123");
                       clearSessionExpiredMessage();
-                      await login("citizen@mumbai.gov.in", "public");
-                      navigateAfterLogin("public", explicitNext);
+                      await runDemoLogin("citizen@mumbai.gov.in", "public");
                     }}
                     className="px-2.5 py-1 bg-teal-600 hover:bg-teal-500 text-white text-[11px] font-bold rounded-lg transition shadow"
                   >

@@ -11,6 +11,8 @@ import {
   isMarkedLoggedOut,
   clearLoggedOutMark,
 } from "../lib/authStorage";
+import { authFetch, readAuthError, AuthRequestError } from "../lib/api";
+import { deriveDisplayName } from "../lib/displayName";
 export type { UserRole, UserSession } from "../lib/types";
 
 interface AuthContextType {
@@ -18,7 +20,13 @@ interface AuthContextType {
   isHydrated: boolean;
   sessionExpiredMessage: string | null;
   clearSessionExpiredMessage: () => void;
-  login: (email: string, role: UserRole, password?: string, customUser?: Partial<UserSession>) => Promise<void>;
+  login: (
+    email: string,
+    role: UserRole,
+    password?: string,
+    customUser?: Partial<UserSession>,
+    options?: { demo?: boolean }
+  ) => Promise<void>;
   register: (
     name: string,
     email: string,
@@ -40,7 +48,6 @@ const defaultPublicUser: UserSession = {
   address: "Bandra West, Mumbai",
   isVerified: true,
 };
-
 const defaultRecyclerUser: UserSession = {
   id: "REC-A",
   email: "recycler-a@kabadiwaconnect.xyz",
@@ -109,7 +116,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     email: string,
     role: UserRole,
     password?: string,
-    customUser?: Partial<UserSession>
+    customUser?: Partial<UserSession>,
+    options?: { demo?: boolean }
   ): Promise<void> => {
     const cleanEmail = email.trim().toLowerCase();
 
@@ -120,33 +128,62 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       effectiveRole = "public";
     }
 
+    // A canned demo identity is allowed ONLY when the user clicked a demo button.
+    const isDemo = options?.demo === true;
+
     let token: string | undefined;
     let backendRecyclerId: string | undefined;
     let backendName: string | undefined;
+    let backendEmail: string | undefined;
     if (password) {
-      try {
-        const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api/v1";
-        const res = await fetch(`${apiBase}/auth/login`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ email: cleanEmail, password }),
-        });
-        if (res.ok) {
-          const data = await res.json();
-          token = data.access_token;
-          backendRecyclerId = data.recycler_id || undefined;
-          backendName = data.name || undefined;
-        }
-      } catch {
-        // Fallback to local offline session gracefully
+      // 7s hard timeout: the button must never sit on "Authenticating..." for a
+      // cold Render start. A failure surfaces as a clear error message.
+      const res = await authFetch("/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: cleanEmail, password }),
+      });
+      if (!res.ok) {
+        throw new AuthRequestError(await readAuthError(res), res.status);
       }
+      const data = await res.json();
+      token = data.access_token;
+      backendRecyclerId = data.recycler_id || undefined;
+      backendName = (data.name || "").trim() || undefined;
+      backendEmail = (data.email || "").trim().toLowerCase() || undefined;
     }
+
+    // Real identity first: backend name -> typed name -> name derived from the
+    // email prefix. Never a hardcoded demo person.
+    const realEmail = cleanEmail || backendEmail || "";
+    const realName =
+      backendName ||
+      (customUser?.name ? String(customUser.name).trim() : "") ||
+      deriveDisplayName(realEmail);
 
     let newUser: UserSession;
     if (effectiveRole === "admin") {
-      newUser = { ...defaultAdminUser, email: cleanEmail || "admin@kabadiwala.in", token, ...customUser };
+      newUser = {
+        ...defaultAdminUser,
+        email: realEmail || "admin@kabadiwala.in",
+        name: backendName || customUser?.name || defaultAdminUser.name,
+        token,
+        ...customUser,
+      };
     } else if (effectiveRole === "public") {
-      newUser = { ...defaultPublicUser, email: cleanEmail || "citizen@mumbai.gov.in", token, ...customUser };
+      newUser = isDemo
+        ? { ...defaultPublicUser, token, ...customUser }
+        : {
+            id: `PUB-${Date.now().toString().slice(-4)}`,
+            email: realEmail,
+            name: realName,
+            role: "public",
+            phone: customUser?.phone,
+            address: customUser?.address,
+            token,
+            isVerified: true,
+            ...customUser,
+          };
     } else {
       const inferredRecyclerId =
         backendRecyclerId ||
@@ -174,11 +211,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         recyclerId: inferredRecyclerId,
         name: inferredName,
         authorizationNumber: inferredAuth,
-        email: cleanEmail || "recycler-a@kabadiwaconnect.xyz",
+        email: realEmail || "recycler-a@kabadiwaconnect.xyz",
         token,
         ...customUser,
       };
     }
+
+    // A partial override must never blank out the real identity we just resolved.
+    if (!newUser.name || !newUser.name.trim()) newUser.name = realName;
+    if (!newUser.email || !newUser.email.trim()) newUser.email = realEmail;
 
     clearLoggedOutMark();
     setUser(newUser);
@@ -193,53 +234,43 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     phone: string,
     address: string
   ): Promise<boolean> => {
-    try {
-      const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api/v1";
-      const res = await fetch(`${apiBase}/auth/register`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name,
-          email,
-          password,
-          phone,
-          address,
-          role: "public",
-        }),
-      });
+    const cleanEmail = email.trim().toLowerCase();
+    const cleanName = name.trim() || deriveDisplayName(cleanEmail);
 
-      const data = await res.json().catch(() => ({}));
-      const newUser: UserSession = {
-        id: `PUB-${Date.now().toString().slice(-4)}`,
-        email,
-        name: name || "Verified Citizen",
-        role: "public",
+    const res = await authFetch("/auth/register", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: cleanName,
+        email: cleanEmail,
+        password,
         phone,
         address,
-        token: data.access_token,
-        isVerified: true,
-      };
-
-      clearLoggedOutMark();
-      setUser(newUser);
-      localStorage.setItem(SESSION_KEY, JSON.stringify(newUser));
-      return true;
-    } catch {
-      const newUser: UserSession = {
-        id: `PUB-${Date.now().toString().slice(-4)}`,
-        email,
-        name: name || "Verified Citizen",
         role: "public",
-        phone,
-        address,
-        isVerified: true,
-      };
+      }),
+    });
 
-      clearLoggedOutMark();
-      setUser(newUser);
-      localStorage.setItem(SESSION_KEY, JSON.stringify(newUser));
-      return true;
+    if (!res.ok) {
+      throw new AuthRequestError(await readAuthError(res), res.status);
     }
+
+    const data = await res.json().catch(() => ({}));
+    const newUser: UserSession = {
+      id: `PUB-${Date.now().toString().slice(-4)}`,
+      email: (data.email || "").trim().toLowerCase() || cleanEmail,
+      name: (data.name || "").trim() || cleanName,
+      role: "public",
+      phone,
+      address,
+      token: data.access_token,
+      isVerified: true,
+    };
+
+    clearLoggedOutMark();
+    setUser(newUser);
+    setSessionExpiredMessage(null);
+    localStorage.setItem(SESSION_KEY, JSON.stringify(newUser));
+    return true;
   };
 
   /**
@@ -251,23 +282,33 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     (redirectTo: string = "/login") => {
       markLoggedOut();
       purgeAuthStorage();
-      setUser(null);
-      setSessionExpiredMessage(null);
-      // Drop any "come back here after login" hint so the next login is clean.
+      // Belt and braces: the session blob is the only key the UI reads, so drop it
+      // explicitly even if a future pattern change stops matching it.
       try {
+        window.localStorage.removeItem(SESSION_KEY);
         window.sessionStorage.removeItem(INTENDED_PATH_KEY);
       } catch {
         /* ignore */
       }
+      setUser(null);
+      setSessionExpiredMessage(null);
       router.replace(redirectTo);
     },
     [router]
   );
 
   const switchRole = (role: UserRole) => {
+    // Demo-role switching must not leak the canned citizen identity: only the
+    // explicit "1-Click Citizen Demo" button (runDemoLogin) may use it.
     let newUser = defaultRecyclerUser;
     if (role === "admin") newUser = defaultAdminUser;
-    if (role === "public") newUser = defaultPublicUser;
+    if (role === "public") {
+      newUser = {
+        ...defaultPublicUser,
+        id: "PUB-DEMO",
+        name: "Citizen User",
+      };
+    }
 
     clearLoggedOutMark();
     setUser(newUser);

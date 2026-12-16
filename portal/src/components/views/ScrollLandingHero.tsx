@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { useLanguage } from "../../context/LanguageContext";
 import { Locale } from "../../lib/i18n";
+import { prewarmBackend } from "../../lib/api";
 import "./scroll-hero.css";
 
 /* ------------------------------------------------------------------ copy */
@@ -294,8 +295,12 @@ function smoothstep(edge0: number, edge1: number, x: number) {
  */
 function renderStageScene(stageIndex: number): string {
   const canvas = document.createElement("canvas");
-  canvas.width = 1600;
-  canvas.height = 700;
+  // 960x420 keeps the artwork crisp on the detail card while cutting the pixel
+  // count by ~64% versus the old 1600x700 surface. Each of these is generated
+  // during idle time (see the deferred effect in the component) so it never
+  // competes with the first Earth frame.
+  canvas.width = 960;
+  canvas.height = 420;
   const g = canvas.getContext("2d");
   if (!g) return "";
   g.imageSmoothingEnabled = true;
@@ -944,13 +949,17 @@ function renderStageScene(stageIndex: number): string {
 /* --------------------------------------------------------- earth textures */
 
 /**
- * Generates the 2048x1024 albedo / bump / specular / night / cloud maps used by
- * the Three.js globe. Pure CPU canvas work; the resulting canvases are uploaded
+ * Generates the albedo / bump / specular / night / cloud maps used by the
+ * Three.js globe. Pure CPU canvas work; the resulting canvases are uploaded
  * once as `THREE.CanvasTexture` and disposed with the renderer.
+ *
+ * 512x256 is 16x fewer pixels than the old 2048x1024 set, which is the single
+ * biggest win in the hero's startup budget: the whole map build now costs a few
+ * milliseconds instead of seconds, so the globe is ready on the first frame.
  */
 function buildSatelliteMaps() {
-  const texW = 2048;
-  const texH = 1024;
+  const texW = 512;
+  const texH = 256;
 
   const make = () => {
     const c = document.createElement("canvas");
@@ -1188,7 +1197,6 @@ export function ScrollLandingHero({ loginTargetId = "login-hub" }: ScrollLanding
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const stripCardRefs = useRef<(HTMLDivElement | null)[]>([]);
   const endNodeRefs = useRef<(HTMLDivElement | null)[]>([]);
-  const sceneImagesRef = useRef<string[]>([]);
 
   const [activeStage, setActiveStage] = useState<number>(-1);
   const [sceneImages, setSceneImages] = useState<string[]>([]);
@@ -1226,6 +1234,10 @@ export function ScrollLandingHero({ loginTargetId = "login-hub" }: ScrollLanding
    * creates, moves or removes DOM nodes, so React keeps sole ownership of the tree.
    */
   useEffect(() => {
+    prewarmBackend();
+  }, []);
+
+  useEffect(() => {
     const target = document.getElementById(loginTargetId);
     if (!target || typeof IntersectionObserver === "undefined") return;
 
@@ -1257,14 +1269,57 @@ export function ScrollLandingHero({ loginTargetId = "login-hub" }: ScrollLanding
     }
   }, [loginInView]);
 
-  // Paint the six stage illustrations once, on mount.
+  /**
+   * Paints the six stage illustrations one at a time during idle periods so the
+   * first Earth frame is never blocked. The detail card simply renders without a
+   * diagram until each image lands, which is imperceptible because the detail
+   * card only appears from ~24% of the runway onwards.
+   *
+   * Uses `requestIdleCallback` when available and falls back to `setTimeout`.
+   */
   useEffect(() => {
-    const urls: string[] = [];
-    for (let i = 0; i < STAGES.length; i++) {
-      urls.push(renderStageScene(i));
-    }
-    sceneImagesRef.current = urls;
-    setSceneImages(urls);
+    type IdleHandle = { kind: "idle" | "timeout"; id: number };
+    const handles: IdleHandle[] = [];
+    let cancelled = false;
+    let next = 0;
+
+    const schedule = (cb: () => void) => {
+      if (typeof window === "undefined") return;
+      const ric = (window as Window & { requestIdleCallback?: (cb: IdleRequestCallback, opts?: IdleRequestOptions) => number })
+        .requestIdleCallback;
+      if (typeof ric === "function") {
+        const id = ric(() => cb(), { timeout: 1200 });
+        handles.push({ kind: "idle", id });
+      } else {
+        const id = window.setTimeout(cb, 50);
+        handles.push({ kind: "timeout", id });
+      }
+    };
+
+    const paintNext = () => {
+      if (cancelled || next >= STAGES.length) return;
+      const url = renderStageScene(next);
+      if (cancelled) return;
+      setSceneImages((prev) => {
+        const merged = prev.slice();
+        merged[next] = url;
+        return merged;
+      });
+      next += 1;
+      if (next < STAGES.length) schedule(paintNext);
+    };
+
+    schedule(paintNext);
+
+    return () => {
+      cancelled = true;
+      if (typeof window === "undefined") return;
+      const cic = (window as Window & { cancelIdleCallback?: (id: number) => void }).cancelIdleCallback;
+      handles.forEach((handle) => {
+        if (handle.kind === "idle" && typeof cic === "function") cic(handle.id);
+        else window.clearTimeout(handle.id);
+      });
+    };
   }, []);
 
   useEffect(() => {
@@ -1291,9 +1346,11 @@ export function ScrollLandingHero({ loginTargetId = "login-hub" }: ScrollLanding
     }
 
     const webglCanvas = renderer.domElement;
-    webglCanvas.width = 768;
-    webglCanvas.height = 768;
-    renderer.setSize(768, 768, false);
+    // 512x512 is plenty for the largest on-screen globe (~255px radius at DPR 1)
+    // and keeps the first WebGL frame cheap on 2 GB Android-class hardware.
+    webglCanvas.width = 512;
+    webglCanvas.height = 512;
+    renderer.setSize(512, 512, false);
     renderer.setPixelRatio(1);
 
     const scene = new THREE.Scene();

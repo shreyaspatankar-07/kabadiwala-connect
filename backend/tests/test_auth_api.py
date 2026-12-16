@@ -167,3 +167,75 @@ async def test_public_user_registration_and_hardcoded_logins(async_client: Async
     adm_data = adm_resp.json()
     assert adm_data["role"] == "admin"
     assert "access_token" in adm_data
+
+
+@pytest.mark.asyncio
+async def test_login_returns_real_name_for_legacy_account_without_name(
+    async_client: AsyncClient, db_session
+):
+    """Legacy rows with no stored name derive a clean name from the email prefix."""
+    from app.core.security import hash_password
+    from app.models.schema import User, UserRole
+
+    db_session.add(
+        User(
+            email="shreyaspatankar300@gmail.com",
+            name=None,
+            hashed_password=hash_password("mysecretpass"),
+            role=UserRole.PUBLIC,
+        )
+    )
+    await db_session.commit()
+
+    resp = await async_client.post(
+        "/api/v1/auth/login",
+        json={"email": "shreyaspatankar300@gmail.com", "password": "mysecretpass"},
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["role"] == "public"
+    assert data["email"] == "shreyaspatankar300@gmail.com"
+    assert data["name"] == "Shreyaspatankar"
+    assert "Sunita" not in (data["name"] or "")
+
+
+@pytest.mark.asyncio
+async def test_register_and_login_preserve_custom_name_and_email(async_client: AsyncClient):
+    reg = await async_client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": "shreyaspatankar300@gmail.com",
+            "password": "mysecretpass",
+            "role": "public",
+            "name": "Shreyas Patankar",
+        },
+    )
+    assert reg.status_code == 201
+    reg_data = reg.json()
+    assert reg_data["name"] == "Shreyas Patankar"
+    assert reg_data["email"] == "shreyaspatankar300@gmail.com"
+
+    login = await async_client.post(
+        "/api/v1/auth/login",
+        json={"email": "shreyaspatankar300@gmail.com", "password": "mysecretpass"},
+    )
+    assert login.status_code == 200
+    login_data = login.json()
+    assert login_data["name"] == "Shreyas Patankar"
+    assert login_data["email"] == "shreyaspatankar300@gmail.com"
+
+
+@pytest.mark.asyncio
+async def test_register_without_name_derives_clean_display_name(async_client: AsyncClient):
+    reg = await async_client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": "shreyas.patankar@gmail.com",
+            "password": "mysecretpass",
+            "role": "public",
+        },
+    )
+    assert reg.status_code == 201
+    data = reg.json()
+    assert data["name"] == "Shreyas Patankar"
+    assert data["email"] == "shreyas.patankar@gmail.com"

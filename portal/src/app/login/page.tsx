@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useAuth } from "../../context/AuthContext";
 import { usePortal } from "../../context/PortalContext";
 import { PortalLoginView } from "../../components/PortalLoginView";
+import { SESSION_KEY, isMarkedLoggedOut } from "../../lib/authStorage";
 import { Loader2 } from "lucide-react";
 
 /**
@@ -25,7 +26,14 @@ export default function LoginPage() {
     router.replace(target);
   }, [isHydrated, user, consumeIntendedPath, getDefaultRouteForRole, router]);
 
-  if (!isHydrated) {
+  // Only wait for hydration when there is actually a stored session to restore;
+  // an anonymous visitor sees the sign-in card immediately.
+  const hasStoredSession =
+    typeof window !== "undefined" &&
+    !isMarkedLoggedOut() &&
+    Boolean(window.localStorage.getItem(SESSION_KEY));
+
+  if (!isHydrated && hasStoredSession) {
     return (
       <div className="min-h-screen bg-slate-950 flex items-center justify-center text-slate-400">
         <div className="flex items-center gap-2.5 text-sm font-semibold">

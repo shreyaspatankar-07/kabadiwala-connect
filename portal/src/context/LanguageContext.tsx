@@ -21,6 +21,15 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  // Keep <html lang> in lockstep with the active locale so Chrome's built-in
+  // translator sees the correct document language (mr/hi/en) and never nags
+  // first-time visitors with a translate popup.
+  useEffect(() => {
+    if (typeof document !== "undefined") {
+      document.documentElement.lang = locale;
+    }
+  }, [locale]);
+
   const setLocale = (l: Locale) => {
     setLocaleState(l);
     localStorage.setItem("kc_portal_locale", l);

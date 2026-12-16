@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useAuth, UserRole } from "../context/AuthContext";
 import { useLanguage } from "../context/LanguageContext";
+import { deriveDisplayName } from "../lib/displayName";
 import {
   LayoutDashboard,
   Inbox,
@@ -169,6 +170,9 @@ export function Sidebar({ activeTab, setActiveTab }: SidebarProps) {
       ? "bg-teal-600/20 text-teal-400 border-teal-500/40"
       : "bg-emerald-600/20 text-emerald-400 border-emerald-500/40";
 
+  const displayName =
+    (user.name || "").trim() || deriveDisplayName(user.email, "Kabadiwala Connect User");
+
   return (
     <aside className="hidden md:flex md:w-64 flex-col bg-slate-900 border-r border-slate-800 flex-shrink-0">
       <div className="p-4 border-b border-slate-800/80">
@@ -179,7 +183,9 @@ export function Sidebar({ activeTab, setActiveTab }: SidebarProps) {
             ? "Citizen Portal"
             : "Authorized Recycler Portal"}
         </div>
-        <div className="text-xs font-bold text-white mt-0.5 truncate">{user.name}</div>
+        <div className="text-xs font-bold text-white mt-0.5 truncate" data-testid="sidebar-user-name">
+          {displayName}
+        </div>
         {user.recyclerId && (
           <div className="text-[11px] font-mono text-emerald-400 mt-0.5">{user.recyclerId}</div>
         )}
