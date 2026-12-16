@@ -103,7 +103,7 @@ export function PortalLoginView({
     <div
       className={
         embedded
-          ? "relative bg-slate-950 flex flex-col justify-between py-10"
+          ? "relative flex flex-col justify-between py-6"
           : "min-h-screen bg-slate-950 flex flex-col justify-between"
       }
       data-embedded={embedded ? "true" : "false"}
@@ -111,7 +111,13 @@ export function PortalLoginView({
       {!embedded && <Navbar />}
 
       <main className={embedded ? "flex-1 flex items-center justify-center px-4 sm:px-6 lg:px-8" : "flex-1 flex items-center justify-center p-4 sm:p-6 lg:p-8"}>
-        <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-8 max-w-2xl w-full shadow-2xl space-y-7">
+        <div
+          className={`border rounded-3xl p-6 sm:p-8 max-w-2xl w-full shadow-2xl space-y-7 ${
+            embedded
+              ? "bg-[#04130f]/95 border-emerald-900/70 shadow-[0_34px_90px_-24px_rgba(0,0,0,0.92)]"
+              : "bg-slate-900 border-slate-800"
+          }`}
+        >
           {/* Main Header */}
           <div className="text-center space-y-2">
             <div className="w-14 h-14 bg-emerald-600 rounded-2xl mx-auto flex items-center justify-center font-black text-2xl text-white shadow-lg shadow-emerald-900/50">

@@ -11,6 +11,7 @@ import "./scroll-hero.css";
 type HeroCopy = {
   tagline: string;
   skipLogin: string;
+  backToTop: string;
   phase: string;
 };
 
@@ -18,16 +19,19 @@ const HERO_COPY: Record<Locale, HeroCopy> = {
   en: {
     tagline: "Har Kabadi Ka Hisaab — Digital, Transparent, Safe",
     skipLogin: "Skip to Login →",
+    backToTop: "↑ Back to Top",
     phase: "Phase",
   },
   mr: {
     tagline: "हर कबाडी का हिसाब — डिजिटल, पारदर्शक, सुरक्षित",
     skipLogin: "लॉगिन करा →",
+    backToTop: "↑ वर जा",
     phase: "टप्पा",
   },
   hi: {
     tagline: "हर कबाड़ी का हिसाब — डिजिटल, पारदर्शी, सुरक्षित",
     skipLogin: "लॉगिन करें →",
+    backToTop: "↑ ऊपर जाएं",
     phase: "चरण",
   },
 };
@@ -1189,6 +1193,7 @@ export function ScrollLandingHero({ loginTargetId = "login-hub" }: ScrollLanding
   const [activeStage, setActiveStage] = useState<number>(-1);
   const [sceneImages, setSceneImages] = useState<string[]>([]);
   const [webglFailed, setWebglFailed] = useState(false);
+  const [loginInView, setLoginInView] = useState(false);
 
   /** Smooth-scrolls to the login hub that sits directly below the runway. */
   const scrollToLogin = useCallback(() => {
@@ -1204,6 +1209,53 @@ export function ScrollLandingHero({ loginTargetId = "login-hub" }: ScrollLanding
     const travel = Math.max(1, runway.offsetHeight - window.innerHeight);
     window.scrollTo({ top: runwayTop + clamp(target, 0, 1) * travel, behavior: "smooth" });
   }, []);
+
+  /** Smooth-scrolls back to the very top of the runway, leaving the login hub. */
+  const scrollToTop = useCallback(() => {
+    const top = document.getElementById("top") ?? document.getElementById("kc-top");
+    if (top) top.scrollIntoView({ behavior: "smooth", block: "start" });
+    else window.scrollTo({ top: 0, behavior: "smooth" });
+  }, []);
+
+  /**
+   * Watches the login hub that sits directly below the runway. While it is on
+   * screen the navbar CTA becomes "back to top" and the URL is shallow-synced to
+   * `/login`; scrolling back above it restores the login CTA and the `/` URL.
+   *
+   * This effect only flips React state and calls `history.replaceState` — it never
+   * creates, moves or removes DOM nodes, so React keeps sole ownership of the tree.
+   */
+  useEffect(() => {
+    const target = document.getElementById(loginTargetId);
+    if (!target || typeof IntersectionObserver === "undefined") return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[entries.length - 1];
+        if (!entry) return;
+        setLoginInView(entry.isIntersecting);
+      },
+      // Treat the hub as "in view" once its top edge crosses the lower third of
+      // the viewport, so the CTA flips a beat before the cards are centred.
+      { threshold: 0, rootMargin: "0px 0px -32% 0px" },
+    );
+
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [loginTargetId]);
+
+  // Shallow URL sync: `/login` while the hub is on screen, `/` above it.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const nextPath = loginInView ? "/login" : "/";
+    if (window.location.pathname === nextPath) return;
+    try {
+      window.history.replaceState(null, "", nextPath);
+    } catch {
+      // History can be unavailable in sandboxed/embedded contexts; the page and
+      // the scroll experience keep working without it.
+    }
+  }, [loginInView]);
 
   // Paint the six stage illustrations once, on mount.
   useEffect(() => {
@@ -1713,7 +1765,7 @@ export function ScrollLandingHero({ loginTargetId = "login-hub" }: ScrollLanding
   const stageForDetail = activeStage >= 0 ? STAGES[activeStage] : STAGES[0];
 
   return (
-    <div className="kc-landing">
+    <div className="kc-landing" id="top">
       {/* Floating glass navbar — the single navbar for the landing page */}
       <header className="kc-navbar kc-glass">
         <div className="kc-nav-left">
@@ -1748,8 +1800,17 @@ export function ScrollLandingHero({ loginTargetId = "login-hub" }: ScrollLanding
         </nav>
 
         <div className="kc-nav-right">
-          <button type="button" className="kc-btn-ghost" id="btn-open-login" onClick={scrollToLogin}>
-            {copy.skipLogin}
+          <button
+            type="button"
+            className="kc-btn-ghost"
+            id="btn-open-login"
+            data-mode={loginInView ? "top" : "login"}
+            aria-label={loginInView ? copy.backToTop : copy.skipLogin}
+            onClick={loginInView ? scrollToTop : scrollToLogin}
+          >
+            <span key={loginInView ? "top" : "login"} className="kc-cta-label">
+              {loginInView ? copy.backToTop : copy.skipLogin}
+            </span>
           </button>
 
           <div className="kc-lang-pill" role="group" aria-label="Language switcher">

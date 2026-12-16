@@ -34,7 +34,13 @@ export default function Home() {
     return (
       <>
         <ScrollLandingHero />
-        <section id="login-hub" className="scroll-mt-20">
+        {/* The login hub continues the hero's `#020c09` void so the runway's
+            bottom fade hands off without a visible seam. `pt-16` keeps the
+            role cards clear of the floating `.kc-navbar`. */}
+        <section
+          id="login-hub"
+          className="relative z-10 scroll-mt-20 bg-[#020c09] px-4 pt-16 pb-24 sm:px-6 lg:px-8"
+        >
           <PortalLoginView embedded />
         </section>
       </>
