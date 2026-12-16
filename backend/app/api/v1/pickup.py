@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, Query, status
 from geoalchemy2 import Geometry
 from geoalchemy2.elements import WKTElement
 from geoalchemy2.shape import to_shape
-from sqlalchemy import cast, func, select
+from sqlalchemy import cast, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_db, get_optional_current_user
@@ -110,6 +110,7 @@ def _to_response_dto(
 async def create_pickup_request(
     payload: PickupCreateSchema,
     db: Annotated[AsyncSession, Depends(get_db)],
+    current_user: Annotated[User | None, Depends(get_optional_current_user)] = None,
 ) -> PickupResponseSchema:
     """Public endpoint for households to book an on-demand scrap pickup."""
     if not payload.otp or len(payload.otp) < 4:
@@ -124,7 +125,12 @@ async def create_pickup_request(
     pickup = PickupRequest(
         public_code=public_code,
         citizen_phone=payload.phone,
-        customer_name=(payload.customer_name or "").strip() or None,
+        citizen_user_id=current_user.id if current_user else None,
+        customer_name=(
+            (payload.customer_name or "").strip()
+            or (current_user.name if current_user else None)
+            or None
+        ),
         location=wkt_location,
         address_text=payload.address,
         categories=payload.categories or [],
@@ -193,11 +199,30 @@ async def get_my_pickup_requests(
     db: Annotated[AsyncSession, Depends(get_db)] = None,
     current_user: Annotated[User | None, Depends(get_optional_current_user)] = None,
 ) -> list[PickupResponseSchema]:
-    """Retrieve pickup requests for citizen dashboard by phone or logged-in user."""
-    user_phone = phone or (current_user.phone if current_user else None)
-    stmt = select(PickupRequest).order_by(PickupRequest.created_at.desc())
-    if user_phone:
-        stmt = stmt.where(PickupRequest.citizen_phone == user_phone)
+    """Retrieve pickup requests for citizen dashboard by phone or logged-in user.
+
+    A portal booking is linked to the authenticated account (``citizen_user_id``)
+    and to the phone number typed into the form. Either identifier is enough to
+    list the booking, so a citizen whose profile has no phone yet still sees the
+    pickup they just created on the web portal.
+    """
+    identity_filters = []
+    if phone:
+        identity_filters.append(PickupRequest.citizen_phone == phone)
+    if current_user:
+        if current_user.phone:
+            identity_filters.append(PickupRequest.citizen_phone == current_user.phone)
+        identity_filters.append(PickupRequest.citizen_user_id == current_user.id)
+
+    if not identity_filters:
+        # Never leak the whole pickup table to an anonymous caller.
+        return []
+
+    stmt = (
+        select(PickupRequest)
+        .where(or_(*identity_filters))
+        .order_by(PickupRequest.created_at.desc())
+    )
     result = await db.execute(stmt)
     pickups = result.scalars().all()
     return [_to_response_dto(p) for p in pickups]

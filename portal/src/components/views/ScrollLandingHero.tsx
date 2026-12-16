@@ -5,6 +5,7 @@ import * as THREE from "three";
 import { useLanguage } from "../../context/LanguageContext";
 import { Locale } from "../../lib/i18n";
 import { prewarmBackend } from "../../lib/api";
+import { BrandLogo } from "../BrandLogo";
 import "./scroll-hero.css";
 
 /* ------------------------------------------------------------------ copy */
@@ -163,19 +164,6 @@ const PHASE_JUMPS = [0.28, 0.41, 0.54, 0.67, 0.8, 0.91];
 
 const BRAND_PHRASE = "KABADIWALA CONNECT";
 
-const KC_EMBLEM_SVG = `<svg width="40" height="40" viewBox="0 0 100 100" fill="none" aria-hidden="true">
-<path d="M12 58 A40 40 0 0 1 78 21" stroke="#00e676" stroke-width="8.5" stroke-linecap="round"/>
-<polygon points="82,8 89,30 66,24" fill="#00e676"/>
-<text x="48" y="61" text-anchor="middle" fill="#ffffff" font-family="Inter, sans-serif" font-weight="900" font-size="37" letter-spacing="-2">KC</text>
-<path d="M22 66 H37 L44 73 H64" stroke="#f59e0b" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
-<path d="M25 74 H34 L41 81 H60 L64 77" stroke="#f59e0b" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
-<circle cx="69" cy="73" r="6.5" stroke="#f59e0b" stroke-width="4.5" fill="none"/>
-<path d="M76 72 C76 54, 72 44, 92 34 C96 52, 88 64, 76 72 Z" fill="#00e676"/>
-<path d="M77 68 C81 56, 85 48, 90 41" stroke="#022c22" stroke-width="2.2" stroke-linecap="round"/>
-<path d="M89 65 A40 40 0 0 1 18 76" stroke="#00e676" stroke-width="8.5" stroke-linecap="round"/>
-<polygon points="14,85 11,64 31,73" fill="#00e676"/>
-</svg>`;
-
 const END_ORBIT_ARC_SPREAD = 2.95;
 
 type EndOrbitItem = { key: string; char: string | null; isLogo: boolean; weight: number; arcOffset: number };
@@ -199,31 +187,12 @@ const END_ORBIT_NODES: EndOrbitItem[] = (() => {
 })();
 
 function KcOrbitLogo() {
-  return (
-    <svg width="78" height="78" viewBox="0 0 100 100" fill="none">
-      <path d="M12 58 A40 40 0 0 1 78 21" stroke="#00e676" strokeWidth="8.5" strokeLinecap="round" />
-      <polygon points="82,8 89,30 66,24" fill="#00e676" />
-      <text
-        x="48"
-        y="61"
-        textAnchor="middle"
-        fill="#ffffff"
-        fontFamily="Inter, sans-serif"
-        fontWeight="900"
-        fontSize="37"
-        letterSpacing="-2"
-      >
-        KC
-      </text>
-      <path d="M22 66 H37 L44 73 H64" stroke="#f59e0b" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M25 74 H34 L41 81 H60 L64 77" stroke="#f59e0b" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" />
-      <circle cx="69" cy="73" r="6.5" stroke="#f59e0b" strokeWidth="4.5" fill="none" />
-      <path d="M76 72 C76 54, 72 44, 92 34 C96 52, 88 64, 76 72 Z" fill="#00e676" />
-      <path d="M77 68 C81 56, 85 48, 90 41" stroke="#022c22" strokeWidth="2.2" strokeLinecap="round" />
-      <path d="M89 65 A40 40 0 0 1 18 76" stroke="#00e676" strokeWidth="8.5" strokeLinecap="round" />
-      <polygon points="14,85 11,64 31,73" fill="#00e676" />
-    </svg>
-  );
+  return <BrandLogo size={78} decorative />;
+}
+
+/** Brand mark used in the floating navbar (sourced from app/icon.png). */
+function KcBrandMark() {
+  return <BrandLogo size={42} decorative />;
 }
 
 function StageGlyph({ id }: { id: string }) {
@@ -1827,7 +1796,9 @@ export function ScrollLandingHero({ loginTargetId = "login-hub" }: ScrollLanding
       <header className="kc-navbar kc-glass">
         <div className="kc-nav-left">
           <a href="#kc-top" className="kc-brand">
-            <div className="kc-brand-icon" dangerouslySetInnerHTML={{ __html: KC_EMBLEM_SVG }} />
+            <div className="kc-brand-icon">
+              <KcBrandMark />
+            </div>
             <div>
               <div className="kc-brand-title">
                 <span>KABADIWALA CONNECT</span>

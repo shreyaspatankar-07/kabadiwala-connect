@@ -25,6 +25,10 @@ import { createPickupRequest } from "@/lib/api";
 import { compressScrapImage, uploadScrapPhotoToSupabase } from "@/lib/imageUtils";
 import { detectCurrentAddress } from "@/lib/geoUtils";
 import { useLanguage } from "@/context/LanguageContext";
+import { useAuth } from "@/context/AuthContext";
+
+/** localStorage key holding the last phone number used to book a pickup. */
+const CITIZEN_PHONE_KEY = "kc_citizen_phone";
 
 interface PhotoEntry {
   id: string;
@@ -93,6 +97,7 @@ export function CitizenPickupBookingView({
 }) {
   const router = useRouter();
   const { locale, setLocale, t } = useLanguage();
+  const { user } = useAuth();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // 1. Scrap Photos State (1 to 4 photos)
@@ -152,6 +157,25 @@ export function CitizenPickupBookingView({
     handleGetCurrentLocation();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Pre-fill the contact details so the citizen never retypes what we already
+  // know. Order: last phone used on this device, then the signed-in profile.
+  useEffect(() => {
+    let storedPhone: string | null = null;
+    try {
+      storedPhone = window.localStorage.getItem(CITIZEN_PHONE_KEY);
+    } catch {
+      storedPhone = null;
+    }
+    if (storedPhone) {
+      setPhone((prev) => (prev.trim() ? prev : storedPhone as string));
+    } else if (user?.phone) {
+      setPhone((prev) => (prev.trim() ? prev : user.phone as string));
+    }
+    if (user?.name) {
+      setCustomerName((prev) => (prev.trim() ? prev : user.name as string));
+    }
+  }, [user?.phone, user?.name]);
 
   const handlePhotoSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const selectedFiles = Array.from(e.target.files || []);
@@ -266,9 +290,20 @@ export function CitizenPickupBookingView({
       });
 
       if (onBooked) {
+        // Remember the number so /citizen/bookings scopes to this citizen.
+        try {
+          window.localStorage.setItem(CITIZEN_PHONE_KEY, formattedPhone);
+        } catch {
+          // Storage can be unavailable (private mode); the booking still succeeded.
+        }
         setLoading(false);
         onBooked(res.public_code, formattedPhone);
       } else {
+        try {
+          window.localStorage.setItem(CITIZEN_PHONE_KEY, formattedPhone);
+        } catch {
+          // Ignore storage failures.
+        }
         router.push(`/pickup/track/${res.public_code}`);
       }
     } catch (err: any) {

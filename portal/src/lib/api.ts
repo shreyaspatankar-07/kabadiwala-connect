@@ -455,10 +455,14 @@ export async function confirmHandoverApi(payload: {
   handleAuthStatus(res);
   if (!res.ok) {
     const errData = await res.json().catch(() => ({}));
+    // FastAPI app errors use {"error": {"message": ...}}; validation errors use
+    // {"detail": ...}. Surface whichever the backend actually sent.
+    const backendMessage =
+      errData?.error?.message ??
+      (typeof errData?.detail === "string" ? errData.detail : undefined) ??
+      errData?.message;
     throw new Error(
-      errData.detail ||
-        errData.message ||
-        `Handover confirmation failed (HTTP ${res.status})`
+      backendMessage || `Handover confirmation failed (HTTP ${res.status})`
     );
   }
 
@@ -795,7 +799,7 @@ export interface CitizenPickupStatus {
 export async function createPickupRequest(payload: CitizenPickupPayload): Promise<CitizenPickupResponse> {
   const res = await fetch(`${API_BASE}/pickup/create`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: getAuthHeaders(),
     body: JSON.stringify({
       ...payload,
       otp: payload.otp || "123456",

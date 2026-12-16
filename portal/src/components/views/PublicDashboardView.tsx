@@ -136,6 +136,22 @@ export function PublicDashboardView({
   const [phone, setPhone] = useState<string>(user?.phone || "");
   const [successBooking, setSuccessBooking] = useState<string | null>(null);
 
+  // Restore the number used for the last booking so /citizen/bookings shows the
+  // pickup even when the signed-in profile has no phone on file.
+  useEffect(() => {
+    if (user?.phone && !phone) {
+      setPhone(user.phone);
+      return;
+    }
+    try {
+      const stored = window.localStorage.getItem("kc_citizen_phone");
+      if (stored && !phone) setPhone(stored);
+    } catch {
+      // Ignore unavailable storage.
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.phone]);
+
   // Live Bookings & Live Price Board State
   const [myPickups, setMyPickups] = useState<PickupItem[]>([]);
   const [loadingPickups, setLoadingPickups] = useState<boolean>(false);
@@ -345,7 +361,14 @@ export function PublicDashboardView({
               embedded
               showNavLinks={false}
               onBooked={(code, bookedPhone) => {
-                if (bookedPhone) setPhone(bookedPhone);
+                if (bookedPhone) {
+                  setPhone(bookedPhone);
+                  try {
+                    window.localStorage.setItem("kc_citizen_phone", bookedPhone);
+                  } catch {
+                    // Ignore unavailable storage.
+                  }
+                }
                 setSuccessBooking(code);
                 handleTabChange("pickups");
               }}

@@ -232,11 +232,18 @@ class HandoverService:
         if not tx:
             raise NotFoundError("Transaction Lot", traceability.lot_id)
 
-        # Strict scoping: if recycler_id is provided, verify the lot belongs to this recycler
-        if recycler_id and tx.recycler_id != recycler_id:
+        # Strict scoping: an authenticated recycler may only confirm lots that are
+        # unassigned (collector created them offline, so recycler_id is NULL) or
+        # already assigned to them. A lot owned by a *different* recycler is refused.
+        if recycler_id and tx.recycler_id and tx.recycler_id != recycler_id:
             from app.core.errors import ForbiddenError
 
             raise ForbiddenError("You can only confirm handovers for lots assigned to your recycler ID.")
+
+        # Claim an unassigned lot for this recycler so the short-code confirmation
+        # flow works without a pre-existing assignment.
+        if recycler_id and not tx.recycler_id:
+            tx.recycler_id = str(recycler_id)
 
         if tx.transaction_status in (TransactionStatus.HANDED_OVER, TransactionStatus.CONFIRMED):
             raise ConflictError("Transaction lot is already finalized.", code="TRANSACTION_ALREADY_FINALIZED")
@@ -266,7 +273,10 @@ class HandoverService:
         final_price = float(data.final_price)
         effective_recycler = str(recycler_id or data.recycler_id or tx.recycler_id or "")
         if not effective_recycler:
-            raise ValidationError("recycler_id", "A recycler identity is required to confirm a handover.")
+            raise BadRequestError(
+                "A recycler identity is required to confirm a handover.",
+                code="MISSING_RECYCLER_ID",
+            )
 
         # Update transaction details
         payment_mode_str = getattr(data, "payment_mode", "cash_received") or "cash_received"

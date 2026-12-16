@@ -49,6 +49,9 @@ class PickupRequest(Base):
         nullable=False,
         index=True,
     )
+    citizen_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id"), nullable=True, index=True
+    )
     assigned_collector_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"), nullable=True, index=True)
     assigned_collector: Mapped[User | None] = relationship("User", foreign_keys=[assigned_collector_id])
     created_at: Mapped[datetime] = mapped_column(

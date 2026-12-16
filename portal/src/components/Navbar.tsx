@@ -6,6 +6,7 @@ import { useAuth } from "../context/AuthContext";
 import { useLanguage } from "../context/LanguageContext";
 import { Locale } from "../lib/i18n";
 import { initialsOf } from "../lib/displayName";
+import { BrandLogo } from "./BrandLogo";
 import { LogOut, Globe } from "lucide-react";
 
 export function Navbar() {
@@ -18,9 +19,7 @@ export function Navbar() {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
         {/* Brand */}
         <div className="flex items-center space-x-3">
-          <div className="w-10 h-10 rounded-xl bg-emerald-600 flex items-center justify-center font-black text-xl shadow-lg shadow-emerald-900/50">
-            KC
-          </div>
+          <BrandLogo size={38} decorative />
           <div>
             <div className="flex items-center space-x-2">
               <span className="font-extrabold text-lg tracking-tight bg-gradient-to-r from-emerald-400 to-teal-200 bg-clip-text text-transparent">

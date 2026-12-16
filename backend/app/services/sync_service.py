@@ -24,6 +24,24 @@ from app.services.prices_service import PricesService
 from app.services.recyclers_service import RecyclersService
 
 
+def _positive_weight(raw: Any, client_tx_id: str) -> float:
+    """Parse a mobile draft weight, rejecting non-numeric or non-positive values.
+
+    Offline drafts can carry ``0.0`` kg when the collector never weighed the lot.
+    Writing that value raises ``IntegrityError`` on ``chk_transaction_weight_positive``
+    and aborts the whole batch, so it is rejected per-item instead.
+    """
+    try:
+        weight = float(raw)
+    except (TypeError, ValueError) as err:
+        raise ValueError(f"Invalid weight_kg for operation '{client_tx_id}'.") from err
+    if weight <= 0:
+        raise ValueError(
+            f"weight_kg must be greater than 0 for operation '{client_tx_id}' (got {weight})."
+        )
+    return weight
+
+
 def _normalize_dt(dt: datetime | None) -> datetime | None:
     if dt is None:
         return None
@@ -70,6 +88,11 @@ class SyncService:
                     gps_lat = float(op.payload.get("gps_lat", 19.0760))
                     gps_lng = float(op.payload.get("gps_lng", 72.8777))
                     wkt_pt = WKTElement(f"POINT({gps_lng} {gps_lat})", srid=4326)
+                    # Validate weight up-front: a 0.0 kg offline draft must become an
+                    # item-level conflict, not an IntegrityError that kills the batch.
+                    draft_weight = _positive_weight(
+                        op.payload.get("weight_kg", 0.0), op.client_tx_id
+                    )
                     if lot_id and ref_no:
                         trace_res = await db.execute(
                             select(Traceability).where(Traceability.lot_id == lot_id)
@@ -86,7 +109,7 @@ class SyncService:
                             new_trace = Traceability(
                                 lot_id=lot_id,
                                 photo_hashes=op.payload.get("photo_hashes", []),
-                                weight_kg=float(op.payload.get("weight_kg", 0.0)),
+                                weight_kg=draft_weight,
                                 timestamp=now_utc,
                                 gps_lat=gps_lat,
                                 gps_lng=gps_lng,
@@ -111,7 +134,7 @@ class SyncService:
                             if recycler_id:
                                 tx.recycler_id = str(recycler_id)
                             if "weight_kg" in op.payload:
-                                tx.weight_kg = float(op.payload["weight_kg"])
+                                tx.weight_kg = draft_weight
                             if "category" in op.payload:
                                 tx.category = op.payload["category"]
                             if "quoted_price" in op.payload:
@@ -123,7 +146,7 @@ class SyncService:
                                 collector_id=collector_id or "KC-C-7821",
                                 recycler_id=str(recycler_id) if recycler_id else None,
                                 category=op.payload["category"],
-                                weight_kg=float(op.payload.get("weight_kg", 5.0)),
+                                weight_kg=draft_weight,
                                 quoted_price=float(op.payload.get("quoted_price", 1550.0)),
                                 final_price=float(op.payload.get("quoted_price", 1550.0)),
                                 collection_location=wkt_pt,
@@ -175,6 +198,9 @@ class SyncService:
                 processed_ids.append(op.client_tx_id)
 
             except Exception as e:
+                # Weight validation runs before any write, so a rejected draft leaves
+                # no partial state. Do not roll back here: the batch commits once at
+                # the end and a rollback would discard earlier successful operations.
                 conflicts.append({"client_tx_id": op.client_tx_id, "error": str(e)})
 
         await db.commit()

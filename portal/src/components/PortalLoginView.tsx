@@ -6,6 +6,7 @@ import { useAuth, UserRole } from "../context/AuthContext";
 import { useLanguage } from "../context/LanguageContext";
 import { usePortal } from "../context/PortalContext";
 import { Navbar } from "./Navbar";
+import { BrandLogo } from "./BrandLogo";
 import { prewarmBackend } from "../lib/api";
 import {
   Building2,
@@ -152,8 +153,8 @@ export function PortalLoginView({
         >
           {/* Main Header */}
           <div className="text-center space-y-2">
-            <div className="w-14 h-14 bg-emerald-600 rounded-2xl mx-auto flex items-center justify-center font-black text-2xl text-white shadow-lg shadow-emerald-900/50">
-              KC
+            <div className="flex items-center justify-center mx-auto">
+              <BrandLogo size={56} />
             </div>
             <h1 className="text-2xl sm:text-3xl font-black text-white tracking-tight">
               Kabadiwala Connect Portal
