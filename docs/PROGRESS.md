@@ -716,3 +716,14 @@ Collectors authenticate by phone OTP or 4-digit PIN and are issued a generated `
     - Backend updates: Added `PUBLIC = "public"` to `UserRole` enum and `User` model, updated `auth.py` with public registration, hardcoded account auto-provisioning, and added `/api/v1/pickup/my-requests` endpoint for citizen bookings.
     - Quality verification: 92 / 92 backend pytest tests passing, Next.js 16 production build passing with 100% success.
     - Navbar refinement: Removed redundant `Portal: [Role]` switcher button from the top navigation bar since role-based login and logout now govern user identity.
+
+---
+
+## Scroll Landing Hero — Remove React/DOM Ownership Conflict (2026-12-16)
+
+- [x] **`portal/src/components/views/ScrollLandingHero.tsx`**:
+  - Removed every imperative DOM mutation (`innerHTML`, `appendChild`, `removeChild`, `.remove()`) that populated React-owned containers, which caused `NotFoundError: Failed to execute 'removeChild' on 'Node'` when React reconciled a language toggle while the WebGL effect re-ran.
+  - Filmstrip cards (6), the revolving `KABADIWALA CONNECT` wordmark characters + KC logo, the active stage badge (icon + label), and the detail diagram / phase badge / title / desc / tags are now rendered declaratively in JSX, keyed off `activeStage` and `sceneImages` state; the `requestAnimationFrame` loop only writes `style.transform`, `style.opacity`, `style.visibility`, `style.zIndex`, `style.left/top` and `data-visible` via refs.
+  - The Three.js/WebGL `useEffect` now runs once on mount (dependency array `[]`) and reads latest state through refs/state setters, so language toggles no longer tear down and rebuild the DOM nodes mid-session.
+  - Added `StageGlyph` / `KcOrbitLogo` presentational components and `END_ORBIT_NODES` / `FILMSTRIP_STAGES` derived constants to keep animation math identical.
+  - **Verification**: `npm run build` in `portal/` — exit code 0, 0 errors (all 29 routes).

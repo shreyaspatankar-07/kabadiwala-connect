@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useAuth } from "../context/AuthContext";
 import { usePortal } from "../context/PortalContext";
 import { PortalLoginView } from "../components/PortalLoginView";
+import { ScrollLandingHero } from "../components/views/ScrollLandingHero";
 import { Loader2 } from "lucide-react";
 
 export default function Home() {
@@ -30,7 +31,14 @@ export default function Home() {
   }
 
   if (!user) {
-    return <PortalLoginView />;
+    return (
+      <>
+        <ScrollLandingHero />
+        <section id="login-hub" className="scroll-mt-20">
+          <PortalLoginView embedded />
+        </section>
+      </>
+    );
   }
 
   return (

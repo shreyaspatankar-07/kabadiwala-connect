@@ -20,11 +20,19 @@ import {
 interface PortalLoginViewProps {
   defaultRole?: UserRole;
   explicitNext?: string;
+  /**
+   * When true the view is rendered inside a host page that already provides its
+   * own navigation (the scroll landing hero). The view's own <Navbar /> is
+   * omitted and the outer shell is de-emphasised so the host navbar stays the
+   * single source of navigation.
+   */
+  embedded?: boolean;
 }
 
 export function PortalLoginView({
   defaultRole = "recycler",
   explicitNext,
+  embedded = false,
 }: PortalLoginViewProps) {
   const { login, register, sessionExpiredMessage, clearSessionExpiredMessage } = useAuth();
   const { t } = useLanguage();
@@ -92,10 +100,17 @@ export function PortalLoginView({
   };
 
   return (
-    <div className="min-h-screen bg-slate-950 flex flex-col justify-between">
-      <Navbar />
+    <div
+      className={
+        embedded
+          ? "relative bg-slate-950 flex flex-col justify-between py-10"
+          : "min-h-screen bg-slate-950 flex flex-col justify-between"
+      }
+      data-embedded={embedded ? "true" : "false"}
+    >
+      {!embedded && <Navbar />}
 
-      <main className="flex-1 flex items-center justify-center p-4 sm:p-6 lg:p-8">
+      <main className={embedded ? "flex-1 flex items-center justify-center px-4 sm:px-6 lg:px-8" : "flex-1 flex items-center justify-center p-4 sm:p-6 lg:p-8"}>
         <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-8 max-w-2xl w-full shadow-2xl space-y-7">
           {/* Main Header */}
           <div className="text-center space-y-2">
