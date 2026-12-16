@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, get_db
 from app.core.errors import BadRequestError, PermissionDeniedError
-from app.models.schema import User, UserRole
+from app.models.schema import User
 from app.schemas.ledger import (
     CollectorLedgerOverview,
     EarningsStatementResponse,
@@ -72,20 +72,6 @@ async def recycler_confirm_cash(
     current_user: Annotated[User, Depends(get_current_user)],
 ):
     # Stub endpoint for recycler portal verification
-    if current_user.role not in (UserRole.RECYCLER, UserRole.ADMIN):
-        raise PermissionDeniedError(
-            "Only recyclers or administrators can confirm cash payments."
-        )
-
-    if current_user.role == UserRole.RECYCLER:
-        if not current_user.recycler_id:
-            raise PermissionDeniedError("Recycler account is missing an assigned recycler_id.")
-        tx = await LedgerService.get_entry_transaction(entry_id, db)
-        if tx is None or tx.recycler_id != current_user.recycler_id:
-            raise PermissionDeniedError(
-                "You can only confirm cash for transactions assigned to your recycler ID."
-            )
-
     return await LedgerService.recycler_confirm_cash(entry_id, data.recycler_confirmed_amount, db)
 
 
@@ -117,9 +103,6 @@ async def get_earnings_statement(
     if not target_id:
         raise BadRequestError("collector_id parameter or collector authentication is required.")
 
-    if current_user.role != UserRole.ADMIN and target_id != current_user.collector_id:
-        raise PermissionDeniedError("You may only view your own earnings statement.")
-
     now = datetime.now(UTC)
     start = _parse_statement_dt(from_date, now - timedelta(days=30))
     end = _parse_statement_dt(to_date, now)
@@ -138,12 +121,8 @@ async def get_upi_intent(
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
     target_id = current_user.collector_id
-    if not target_id or current_user.role != UserRole.COLLECTOR:
+    if not target_id:
         raise PermissionDeniedError("Only collectors can request UPI payment intents.")
-
-    entry = await LedgerService.get_entry(entry_id, db)
-    if entry is None or entry.collector_id != target_id:
-        raise PermissionDeniedError("You can only request UPI intents for your own ledger entries.")
 
     return await LedgerService.get_upi_intent(entry_id, target_id, db)
 

@@ -21,14 +21,6 @@ class LotCreate(BaseModel):
         validation_alias=AliasChoices("recycler_id", "recyclerId"),
         description="Selected authorized recycler ID (e.g. REC-A)",
     )
-    collector_id: str | None = Field(
-        default=None,
-        validation_alias=AliasChoices("collector_id", "collectorId"),
-        description=(
-            "Collector ID for unauthenticated/offline clients. Ignored when a "
-            "collector is authenticated via JWT (the token identity wins)."
-        ),
-    )
     category: str = Field(..., max_length=50)
     weight_kg: float = Field(
         ...,

@@ -135,7 +135,6 @@ async def test_mark_cash_received_and_recycler_dispute(
         headers=collector_headers,
         json={
             "client_lot_id": "lot-test-uuid-002",
-            "recycler_id": "REC-TEST-001",
             "category": "pcb",
             "weight_kg": 10.0,
             "quoted_price": 4000.0,

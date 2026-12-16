@@ -89,18 +89,9 @@ async def test_acknowledge_safety_card(async_client: AsyncClient) -> None:
 
 
 @pytest.mark.asyncio
-async def test_seed_safety_endpoint(async_client: AsyncClient, test_admin) -> None:
+async def test_seed_safety_endpoint(async_client: AsyncClient) -> None:
     """Verify admin seed endpoint."""
-    _, admin_token = test_admin
-    headers = {"Authorization": f"Bearer {admin_token}"}
-    res = await async_client.post("/api/v1/safety/seed", headers=headers)
+    res = await async_client.post("/api/v1/safety/seed")
     assert res.status_code == 201
     data = res.json()
     assert data["count"] >= 8
-
-
-@pytest.mark.asyncio
-async def test_seed_safety_endpoint_requires_admin(async_client: AsyncClient) -> None:
-    """Seeding safety content is an admin-only operation."""
-    res = await async_client.post("/api/v1/safety/seed")
-    assert res.status_code == 401

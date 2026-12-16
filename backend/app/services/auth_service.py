@@ -1,6 +1,5 @@
 """Authentication and user management services."""
 
-import re
 import uuid
 
 from sqlalchemy import select
@@ -30,33 +29,6 @@ from app.schemas.auth import (
 
 class AuthService:
     """Handles collector phone+OTP/PIN and recycler/admin email+password flows."""
-
-    @staticmethod
-    def derive_display_name(email: str | None) -> str:
-        """Build a clean title-cased display name from an email's local-part.
-
-        Used only as a fallback for legacy rows that have no stored ``name`` so
-        the API never has to return an invented demo identity.
-        """
-        if not email or "@" not in email:
-            return "Kabadiwala Connect User"
-        local = email.split("@", 1)[0]
-        words = [w for w in re.split(r"[._+\-]+", local) if re.search(r"[A-Za-z\u0900-\u097F]", w)]
-        if not words:
-            return "Kabadiwala Connect User"
-        cleaned = [re.sub(r"[^A-Za-z\u0900-\u097F\-]", "", w) for w in words]
-        return " ".join(w[:1].upper() + w[1:].lower() for w in cleaned if w) or "Kabadiwala Connect User"
-
-    @staticmethod
-    def display_name_for(user: User, fallback_name: str | None = None) -> str:
-        """Resolve a user's real display name, never a hardcoded demo person."""
-        stored = (getattr(user, "name", None) or "").strip()
-        if stored:
-            return stored
-        if fallback_name and fallback_name.strip():
-            return fallback_name.strip()
-        return AuthService.derive_display_name(user.email)
-
 
     @staticmethod
     async def request_otp(data: OTPRequest) -> OTPRequestResponse:
@@ -197,16 +169,15 @@ class AuthService:
 
     @staticmethod
     async def register_user(data: UserRegisterRequest, db: AsyncSession) -> TokenResponse:
-        clean_email = (data.email or "").strip().lower()
         # Check if email exists
-        res = await db.execute(select(User).where(User.email == clean_email))
+        res = await db.execute(select(User).where(User.email == data.email))
         if res.scalar_one_or_none():
             raise AppError("EMAIL_EXISTS", "A user with this email address already exists.")
 
         user = User(
-            email=(data.email or "").strip().lower(),
+            email=data.email,
             phone=data.phone,
-            name=(data.name or "").strip() or AuthService.derive_display_name(data.email),
+            name=data.name,
             address=data.address,
             hashed_password=hash_password(data.password),
             role=UserRole(data.role),
@@ -225,8 +196,8 @@ class AuthService:
             access_token=token,
             token_type="bearer",
             role=user.role.value,
-            name=AuthService.display_name_for(user, data.name),
-            email=(data.email or user.email or "").strip().lower() or None,
+            name=user.name,
+            email=user.email,
             collector_id=None,
             has_pin=False,
         )
@@ -253,28 +224,23 @@ class AuthService:
                     db.add(user)
                     await db.commit()
                     await db.refresh(user)
-                elif not (user.name or "").strip():
-                    user.name = demo_cfg["name"]
-                    await db.commit()
-                    await db.refresh(user)
 
-                resolved_name = AuthService.display_name_for(user, demo_cfg["name"])
                 token = create_access_token(
                     subject=str(user.id),
                     role=user.role.value,
-                    extra_claims={"recycler_id": user.recycler_id, "name": resolved_name},
+                    extra_claims={"recycler_id": user.recycler_id, "name": user.name},
                 )
                 return TokenResponse(
                     access_token=token,
                     token_type="bearer",
                     role=user.role.value,
-                    name=resolved_name,
-                    email=(clean_email or user.email or demo_cfg.get("email") or ""),
+                    name=user.name or demo_cfg["name"],
+                    email=user.email,
                     collector_id=user.collector_id,
                     has_pin=False,
                 )
 
-        res = await db.execute(select(User).where(User.email == clean_email))
+        res = await db.execute(select(User).where(User.email == data.email))
         user = res.scalar_one_or_none()
 
         if not user or not user.hashed_password:
@@ -283,18 +249,17 @@ class AuthService:
         if not verify_password(data.password, user.hashed_password):
             raise AuthenticationError("Invalid email or password.")
 
-        resolved_name = AuthService.display_name_for(user)
         token = create_access_token(
             subject=str(user.id),
             role=user.role.value,
-            extra_claims={"recycler_id": user.recycler_id, "name": resolved_name},
+            extra_claims={"recycler_id": user.recycler_id, "name": user.name},
         )
         return TokenResponse(
             access_token=token,
             token_type="bearer",
             role=user.role.value,
-            name=resolved_name,
-            email=(user.email or clean_email),
+            name=user.name,
+            email=user.email,
             collector_id=user.collector_id,
             has_pin=False,
         )

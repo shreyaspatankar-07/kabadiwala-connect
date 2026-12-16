@@ -94,13 +94,11 @@ async def register(data: UserRegisterRequest, db: Annotated[AsyncSession, Depend
     summary="Get current authenticated user profile",
 )
 async def get_me(current_user: Annotated[User, Depends(get_current_user)]):
-    from app.services.auth_service import AuthService
-
     return UserProfileResponse(
         id=str(current_user.id),
         email=current_user.email,
         phone=current_user.phone,
-        name=AuthService.display_name_for(current_user),
+        name=getattr(current_user, "name", None),
         address=getattr(current_user, "address", None),
         role=current_user.role.value,
         collector_id=current_user.collector_id,

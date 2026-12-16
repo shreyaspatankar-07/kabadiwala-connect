@@ -248,26 +248,6 @@ class LedgerService:
         )
 
     @classmethod
-    async def get_entry(cls, entry_id: uuid.UUID, db: AsyncSession) -> LedgerEntry | None:
-        """Fetch a single ledger entry by ID (no ownership check)."""
-        res = await db.execute(select(LedgerEntry).where(LedgerEntry.id == entry_id))
-        return res.scalar_one_or_none()
-
-    @classmethod
-    async def get_entry_transaction(
-        cls, entry_id: uuid.UUID, db: AsyncSession
-    ) -> Transaction | None:
-        """Fetch the transaction linked to a ledger entry, or None when absent."""
-        stmt = (
-            select(LedgerEntry)
-            .where(LedgerEntry.id == entry_id)
-            .options(selectinload(LedgerEntry.transaction))
-        )
-        res = await db.execute(stmt)
-        entry = res.scalar_one_or_none()
-        return entry.transaction if entry else None
-
-    @classmethod
     async def mark_cash_received(
         cls, entry_id: uuid.UUID, collector_id: str, db: AsyncSession
     ) -> MarkCashReceivedResponse:

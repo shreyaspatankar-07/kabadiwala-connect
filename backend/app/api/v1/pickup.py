@@ -195,16 +195,9 @@ async def get_my_pickup_requests(
 ) -> list[PickupResponseSchema]:
     """Retrieve pickup requests for citizen dashboard by phone or logged-in user."""
     user_phone = phone or (current_user.phone if current_user else None)
-    if not user_phone:
-        # Never fall through to an unfiltered query: that would return every
-        # pickup in the system to an anonymous caller.
-        return []
-
-    stmt = (
-        select(PickupRequest)
-        .where(PickupRequest.citizen_phone == user_phone)
-        .order_by(PickupRequest.created_at.desc())
-    )
+    stmt = select(PickupRequest).order_by(PickupRequest.created_at.desc())
+    if user_phone:
+        stmt = stmt.where(PickupRequest.citizen_phone == user_phone)
     result = await db.execute(stmt)
     pickups = result.scalars().all()
     return [_to_response_dto(p) for p in pickups]
@@ -348,6 +341,18 @@ async def accept_pickup(
 
 
 @router.post(
+    "/{request_id}/decline",
+    summary="Collector declines a pickup request locally without blocking other collectors",
+)
+async def decline_pickup(
+    request_id: str,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    current_user: Annotated[User | None, Depends(get_optional_current_user)] = None,
+) -> dict[str, str]:
+    return {"status": "declined", "request_id": request_id}
+
+
+@router.post(
     "/{request_id}/arrived",
     response_model=PickupResponseSchema,
     summary="Mark collector arrival at citizen doorstep",
@@ -432,6 +437,18 @@ async def complete_pickup(
     await db.refresh(pickup)
 
     return _to_response_dto(pickup)
+
+
+@router.post(
+    "/{request_id}/decline",
+    summary="Collector declines a pickup request locally without blocking other collectors",
+)
+async def decline_pickup(
+    request_id: str,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    current_user: Annotated[User | None, Depends(get_optional_current_user)] = None,
+) -> dict[str, str]:
+    return {"status": "declined", "request_id": request_id}
 
 
 @router.get(
