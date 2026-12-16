@@ -170,12 +170,6 @@ async def update_my_recycler_profile(
     "/{recycler_id}/rate-card",
     response_model=RecyclerResponse,
     dependencies=[Depends(require_role(["admin", "recycler"]))],
-    summary="Update recycler rate card & accepted materials",
-)
-@router.put(
-    "/{recycler_id}",
-    response_model=RecyclerResponse,
-    dependencies=[Depends(require_role(["admin", "recycler"]))],
     summary="Update recycler details",
 )
 async def update_recycler(

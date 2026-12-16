@@ -52,11 +52,13 @@ class TensorDiagnostics {
   });
 
   /// Ratio of saturated elements (-128 or 127) vs total tensor size.
-  double get saturationRatio =>
-      totalElements > 0 ? (saturatedMinCount + saturatedMaxCount) / totalElements : 0.0;
+  double get saturationRatio => totalElements > 0
+      ? (saturatedMinCount + saturatedMaxCount) / totalElements
+      : 0.0;
 
   @override
-  String toString() => 'TensorDiagnostics(min: $min, max: $max, mean: ${mean.toStringAsFixed(2)}, '
+  String toString() =>
+      'TensorDiagnostics(min: $min, max: $max, mean: ${mean.toStringAsFixed(2)}, '
       'stdDev: ${stdDev.toStringAsFixed(2)}, saturated: $isSaturated '
       '(${(saturationRatio * 100).toStringAsFixed(1)}% pegged))';
 }
@@ -245,10 +247,12 @@ class EdgeMaterialClassifier {
       }
     } catch (e) {
       if (kDebugMode) {
-        print('[EdgeMaterialClassifier] Native interpreter load notice: $e');
+        print('[EdgeMaterialClassifier] Native interpreter load failed: $e');
       }
-      // Set loaded flag so application runs gracefully in headless tests/emulators
-      _isModelLoaded = true;
+      // Keep the model marked as unloaded so callers get an explicit low-confidence
+      // result instead of a fabricated prediction. The UI must prompt manual selection.
+      _interpreter = null;
+      _isModelLoaded = false;
     }
   }
 
@@ -305,7 +309,10 @@ class EdgeMaterialClassifier {
     final double floatDomainVal;
 
     if (forceMinusOneToOne == true ||
-        (forceMinusOneToOne == null && scale < 0.05 && zeroPoint >= -30 && zeroPoint <= 30)) {
+        (forceMinusOneToOne == null &&
+            scale < 0.05 &&
+            zeroPoint >= -30 &&
+            zeroPoint <= 30)) {
       // Standard MobileNet [-1.0, 1.0] domain
       floatDomainVal = (rawPixel / 127.5) - 1.0;
     } else if (forceMinusOneToOne == false ||
@@ -317,12 +324,14 @@ class EdgeMaterialClassifier {
       floatDomainVal = rawPixel.toDouble();
     }
 
-    final int quantized = ((floatDomainVal / effectiveScale) + zeroPoint).round();
+    final int quantized =
+        ((floatDomainVal / effectiveScale) + zeroPoint).round();
     return quantized.clamp(-128, 127);
   }
 
   /// Inspects tensor values to detect clipping, flat distributions, or saturation.
-  static TensorDiagnostics computeTensorDiagnostics(List<List<List<List<int>>>> tensor) {
+  static TensorDiagnostics computeTensorDiagnostics(
+      List<List<List<List<int>>>> tensor) {
     int minVal = 127;
     int maxVal = -128;
     int sumVal = 0;
@@ -352,7 +361,8 @@ class EdgeMaterialClassifier {
     final double stdDev = variance > 0 ? sqrt(variance) : 0.0;
     final double saturationRatio = total > 0 ? (satMin + satMax) / total : 0.0;
     // Saturated if > 80% pegged at bounds or identical values across entire tensor
-    final bool isSaturated = (saturationRatio > 0.80) || (minVal == maxVal && total > 1);
+    final bool isSaturated =
+        (saturationRatio > 0.80) || (minVal == maxVal && total > 1);
 
     return TensorDiagnostics(
       min: minVal,
@@ -367,7 +377,8 @@ class EdgeMaterialClassifier {
   }
 
   /// Preprocesses frame bytes, applies INT8 quantization, runs model, and returns prediction.
-  Future<MaterialClassificationResult> classifyImage(Uint8List imageBytes) async {
+  Future<MaterialClassificationResult> classifyImage(
+      Uint8List imageBytes) async {
     if (!_isModelLoaded) {
       await loadModel();
     }
@@ -375,7 +386,8 @@ class EdgeMaterialClassifier {
     // 1. Image Preprocessing: Decode, center-crop (1:1), and resize to 224x224
     final img.Image? decoded = img.decodeImage(imageBytes);
     if (decoded == null) {
-      throw ArgumentError('Unable to decode image frame bytes for classification.');
+      throw ArgumentError(
+          'Unable to decode image frame bytes for classification.');
     }
 
     final img.Image resized = centerCropAndResize(decoded, targetSize: 224);
@@ -389,9 +401,12 @@ class EdgeMaterialClassifier {
           224,
           (x) {
             final pixel = resized.getPixel(x, y);
-            final int r = quantizeNormalizedPixelToInt8(pixel.r, _inputScale, _inputZeroPoint);
-            final int g = quantizeNormalizedPixelToInt8(pixel.g, _inputScale, _inputZeroPoint);
-            final int b = quantizeNormalizedPixelToInt8(pixel.b, _inputScale, _inputZeroPoint);
+            final int r = quantizeNormalizedPixelToInt8(
+                pixel.r, _inputScale, _inputZeroPoint);
+            final int g = quantizeNormalizedPixelToInt8(
+                pixel.g, _inputScale, _inputZeroPoint);
+            final int b = quantizeNormalizedPixelToInt8(
+                pixel.b, _inputScale, _inputZeroPoint);
             return [r, g, b];
           },
         ),
@@ -413,9 +428,10 @@ class EdgeMaterialClassifier {
     // 3. Inference execution
     if (_interpreter != null) {
       try {
-        final int numClasses = _outputShape.isNotEmpty && _outputShape.length > 1
-            ? _outputShape[1]
-            : categories.length;
+        final int numClasses =
+            _outputShape.isNotEmpty && _outputShape.length > 1
+                ? _outputShape[1]
+                : categories.length;
 
         final output = List.generate(1, (_) => List<int>.filled(numClasses, 0));
         _interpreter!.run(input, output);
@@ -436,12 +452,12 @@ class EdgeMaterialClassifier {
         probabilities = _computeSoftmax(rawScores);
       } catch (e) {
         if (kDebugMode) {
-          print('[EdgeMaterialClassifier] Native run error, using simulated fallback: $e');
+          print('[EdgeMaterialClassifier] Native run error: $e');
         }
-        probabilities = _deterministicSimulatedInference(imageBytes);
+        probabilities = _unloadedFallbackProbabilities();
       }
     } else {
-      probabilities = _deterministicSimulatedInference(imageBytes);
+      probabilities = _unloadedFallbackProbabilities();
     }
 
     // 4. Map output to 10 alphabetically sorted categories
@@ -475,7 +491,8 @@ class EdgeMaterialClassifier {
   List<double> _computeSoftmax(List<double> logits) {
     if (logits.isEmpty) return [];
     final double maxLogit = logits.reduce(max);
-    final List<double> expValues = logits.map((val) => exp(val - maxLogit)).toList();
+    final List<double> expValues =
+        logits.map((val) => exp(val - maxLogit)).toList();
     final double sumExp = expValues.reduce((a, b) => a + b);
     if (sumExp == 0.0) {
       return List.filled(logits.length, 1.0 / logits.length);
@@ -483,20 +500,12 @@ class EdgeMaterialClassifier {
     return expValues.map((val) => val / sumExp).toList();
   }
 
-  /// Deterministic heuristic fallback when native FFI is absent (e.g. unit test runner).
-  List<double> _deterministicSimulatedInference(Uint8List imageBytes) {
-    if (imageBytes.isEmpty) {
-      return List.filled(categories.length, 1.0 / categories.length);
-    }
-    final int hash = imageBytes.fold<int>(0, (prev, b) => (prev * 31 + b) & 0x7FFFFFFF);
-    final int chosenIdx = hash % categories.length;
-
-    final List<double> probs = List.filled(categories.length, 0.02);
-    // 82% top confidence for deterministic valid prediction
-    probs[chosenIdx] = 0.82;
-
-    final double sum = probs.reduce((a, b) => a + b);
-    return probs.map((p) => p / sum).toList();
+  /// Neutral probabilities used when no interpreter is available.
+  ///
+  /// Every class scores 0.0, so the result is always flagged as low confidence and
+  /// the UI asks the collector to pick the category manually. No fake certainty.
+  List<double> _unloadedFallbackProbabilities() {
+    return List<double>.filled(categories.length, 0.0);
   }
 
   void dispose() {

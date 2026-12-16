@@ -238,7 +238,24 @@ async def test_collector_handover_sync_lookup_and_pickups_alias(db_session: Asyn
         is_active=True,
     )
     db_session.add(user_a)
+
+    # Collector account used by the mobile push paths (was previously a hardcoded fallback)
+    db_session.add(
+        Collector(
+            collector_id="KC-C-DEMO99",
+            phone="+919999900099",
+            preferred_language=PreferredLanguage.MR,
+            operating_area="Mumbai Suburban",
+        )
+    )
+    collector_user = User(
+        phone="+919999900099",
+        role=UserRole.COLLECTOR,
+        collector_id="KC-C-DEMO99",
+    )
+    db_session.add(collector_user)
     await db_session.commit()
+    await db_session.refresh(collector_user)
 
     async def override_db():
         yield db_session
@@ -249,12 +266,19 @@ async def test_collector_handover_sync_lookup_and_pickups_alias(db_session: Asyn
         role="recycler",
         extra_claims={"recycler_id": "REC-A"},
     )
+    collector_token = create_access_token(
+        subject=str(collector_user.id),
+        role="collector",
+        extra_claims={"collector_id": "KC-C-DEMO99"},
+    )
+    collector_headers = {"Authorization": f"Bearer {collector_token}"}
 
     try:
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
             # 1. Mobile collector pushes lot + handover code 3ZRAL3 for REC-A
             lot_res = await client.post(
                 "/api/v1/lots",
+                headers=collector_headers,
                 json={
                     "lot_id": "KC-MH-2612-3ZRAL",
                     "client_lot_id": "client-uuid-3zral3",
@@ -272,6 +296,7 @@ async def test_collector_handover_sync_lookup_and_pickups_alias(db_session: Asyn
 
             hnd_res = await client.post(
                 "/api/v1/handover",
+                headers=collector_headers,
                 json={
                     "lot_id": "KC-MH-2612-3ZRAL",
                     "short_code": "3ZRAL3",
@@ -337,7 +362,24 @@ async def test_long_collector_id_real_ref_no_and_two_way_settlement(db_session: 
         is_active=True,
     )
     db_session.add(user_a)
+
+    long_collector_id = "KC-C-6D75E97E-B530-4374-B86E-2DC9C6CDE24B"
+    db_session.add(
+        Collector(
+            collector_id=long_collector_id,
+            phone="+919999900098",
+            preferred_language=PreferredLanguage.MR,
+            operating_area="Mumbai Suburban",
+        )
+    )
+    collector_user = User(
+        phone="+919999900098",
+        role=UserRole.COLLECTOR,
+        collector_id=long_collector_id,
+    )
+    db_session.add(collector_user)
     await db_session.commit()
+    await db_session.refresh(collector_user)
 
     async def override_db():
         yield db_session
@@ -348,12 +390,18 @@ async def test_long_collector_id_real_ref_no_and_two_way_settlement(db_session: 
         role="recycler",
         extra_claims={"recycler_id": "REC-A"},
     )
-    long_collector_id = "KC-C-6D75E97E-B530-4374-B86E-2DC9C6CDE24B"
+    collector_token = create_access_token(
+        subject=str(collector_user.id),
+        role="collector",
+        extra_claims={"collector_id": long_collector_id},
+    )
+    collector_headers = {"Authorization": f"Bearer {collector_token}"}
 
     try:
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
             lot_res = await client.post(
                 "/api/v1/lots",
+                headers=collector_headers,
                 json={
                     "lot_id": "KC-MH-2612-5B52D",
                     "client_lot_id": "client-uuid-j9rvzl",
@@ -369,6 +417,7 @@ async def test_long_collector_id_real_ref_no_and_two_way_settlement(db_session: 
 
             hnd_res = await client.post(
                 "/api/v1/handover",
+                headers=collector_headers,
                 json={
                     "lot_id": "KC-MH-2612-5B52D",
                     "short_code": "J9RVZL",
@@ -410,7 +459,10 @@ async def test_long_collector_id_real_ref_no_and_two_way_settlement(db_session: 
             assert c_res.status_code == 200
 
             # 4. Collector confirms payment received -> Double Confirmed
-            col_res = await client.post("/api/v1/handover/KC-MH-2612-5B52D/collector-confirm")
+            col_res = await client.post(
+                "/api/v1/handover/KC-MH-2612-5B52D/collector-confirm",
+                headers=collector_headers,
+            )
             assert col_res.status_code == 200
             col_data = col_res.json()
             assert col_data["collector_confirmed"] is True

@@ -6,7 +6,8 @@ from fastapi import APIRouter, Depends, status
 from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_db
+from app.api.deps import get_current_user, get_db
+from app.core.errors import ForbiddenError
 from app.models.schema import (
     Collector,
     LedgerEntry,
@@ -14,6 +15,7 @@ from app.models.schema import (
     SyncQueue,
     Transaction,
     User,
+    UserRole,
 )
 
 router = APIRouter(prefix="/collectors", tags=["Collectors & Privacy"])
@@ -27,8 +29,19 @@ router = APIRouter(prefix="/collectors", tags=["Collectors & Privacy"])
 async def delete_collector_data(
     collector_id: str,
     db: Annotated[AsyncSession, Depends(get_db)],
+    current_user: Annotated[User, Depends(get_current_user)],
 ):
     """Purge collector records across local sync queues, ledgers, transactions, and user account."""
+    is_admin = current_user.role == UserRole.ADMIN
+    is_owner = (
+        current_user.role == UserRole.COLLECTOR
+        and current_user.collector_id == collector_id
+    )
+    if not (is_admin or is_owner):
+        raise ForbiddenError(
+            "You may only delete your own collector data unless you are an administrator."
+        )
+
     # 1. Delete sync queue entries
     await db.execute(delete(SyncQueue).where(SyncQueue.collector_id == collector_id))
 

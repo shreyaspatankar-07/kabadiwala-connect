@@ -5,7 +5,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_db
+from app.api.deps import get_db, require_role
 from app.schemas.safety import (
     SafetyAcknowledgeRequest,
     SafetyAcknowledgeResponse,
@@ -53,7 +53,11 @@ async def acknowledge_safety_card(
     return await SafetyService.record_acknowledgement(req=payload, db=db)
 
 
-@router.post("/seed", status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/seed",
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_role(["admin"]))],
+)
 async def seed_safety_database(
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> dict[str, Any]:

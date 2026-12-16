@@ -7,6 +7,7 @@ from geoalchemy2.elements import WKTElement
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.errors import BadRequestError
 from app.models.schema import DownstreamStatus, SafetyContent, SyncActionStatus, SyncQueue, Traceability, Transaction, TransactionStatus
 from app.schemas.ledger import LedgerEntryCreate
 from app.schemas.lots import LotCreate, LotStatusUpdate
@@ -118,9 +119,13 @@ class SyncService:
                                 tx.quoted_price = float(op.payload["quoted_price"])
                                 tx.final_price = float(op.payload["quoted_price"])
                         elif op.payload.get("category"):
+                            if not collector_id:
+                                raise BadRequestError(
+                                    "A collector identity is required to record a handover."
+                                )
                             new_tx = Transaction(
                                 lot_id=lot_id,
-                                collector_id=collector_id or "KC-C-7821",
+                                collector_id=collector_id,
                                 recycler_id=str(recycler_id) if recycler_id else None,
                                 category=op.payload["category"],
                                 weight_kg=float(op.payload.get("weight_kg", 5.0)),

@@ -71,11 +71,20 @@ async def create_lot(
     current_user: Annotated[User | None, Depends(get_optional_current_user)] = None,
 ):
     from sqlalchemy import select
+
+    from app.core.errors import BadRequestError
     from app.models.schema import Collector, PreferredLanguage
 
-    effective_collector_id = "KC-C-7821"
+    effective_collector_id: str | None = None
     if current_user and current_user.collector_id:
         effective_collector_id = current_user.collector_id
+    elif data.collector_id:
+        effective_collector_id = data.collector_id
+
+    if not effective_collector_id:
+        raise BadRequestError(
+            "collector_id is required: authenticate as a collector or supply a valid collector_id."
+        )
 
     col_res = await db.execute(
         select(Collector).where(Collector.collector_id == effective_collector_id)
